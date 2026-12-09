@@ -1,0 +1,296 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'rating',
+          'country',
+          'countryName',
+          'avatarUrl',
+          'provider',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'rating',
+          'country',
+          'countryName',
+          'avatarUrl',
+          'provider',
+          'nickname',
+          'age',
+          'referralSource',
+          'onboardingCompleted',
+          'isPremium',
+          'premiumPlan',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 60
+        && data.rating is int
+        && data.rating >= 100
+        && data.rating <= 3500
+        && data.country is string
+        && data.country.size() >= 2
+        && data.country.size() <= 4
+        && data.countryName is string
+        && data.countryName.size() >= 2
+        && data.countryName.size() <= 60
+        && data.avatarUrl is string
+        && data.avatarUrl.size() <= 500
+        && data.provider is string
+        && data.provider in ['google', 'email', 'cloud', 'facebook']
+        && (!('nickname' in data) || (data.nickname is string && data.nickname.size() >= 1 && data.nickname.size() <= 40))
+        && (!('age' in data) || (data.age is int && data.age >= 5 && data.age <= 120))
+        && (!('referralSource' in data) || (data.referralSource is string && data.referralSource.size() <= 60))
+        && (!('onboardingCompleted' in data) || data.onboardingCompleted is bool)
+        && (!('isPremium' in data) || data.isPremium is bool)
+        && (!('premiumPlan' in data) || (data.premiumPlan is string && data.premiumPlan in ['monthly', 'yearly']))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 200
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'name',
+          'rating',
+          'blitzRating',
+          'bulletRating',
+          'wins',
+          'country',
+          'countryName',
+          'avatarUrl',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'name',
+          'rating',
+          'blitzRating',
+          'bulletRating',
+          'wins',
+          'country',
+          'countryName',
+          'avatarUrl',
+          'isPremium',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 60
+        && data.rating is int && data.rating >= 100 && data.rating <= 3500
+        && data.blitzRating is int && data.blitzRating >= 100 && data.blitzRating <= 3500
+        && data.bulletRating is int && data.bulletRating >= 100 && data.bulletRating <= 3500
+        && data.wins is int && data.wins >= 0 && data.wins <= 100000
+        && data.country is string && data.country.size() >= 2 && data.country.size() <= 4
+        && data.countryName is string && data.countryName.size() >= 2 && data.countryName.size() <= 60
+        && data.avatarUrl is string && data.avatarUrl.size() <= 500
+        && data.isPublic is bool && data.isPublic == true
+        && (!('isPremium' in data) || data.isPremium is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDirectMessage(data, messageId) {
+      return data.keys().hasAll([
+          'id',
+          'senderId',
+          'senderName',
+          'recipientId',
+          'recipientName',
+          'text',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'senderId',
+          'senderName',
+          'senderAvatar',
+          'recipientId',
+          'recipientName',
+          'text',
+          'createdAt'
+        ])
+        && data.id is string && data.id == messageId && data.id.size() >= 1 && data.id.size() <= 128
+        && data.senderId is string && data.senderId == request.auth.uid && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60
+        && (!('senderAvatar' in data) || (data.senderAvatar is string && data.senderAvatar.size() <= 500))
+        && data.recipientId is string && isValidId(data.recipientId)
+        && data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 60
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 400
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().provider == existing().provider
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'rating',
+          'country',
+          'countryName',
+          'avatarUrl',
+          'nickname',
+          'age',
+          'referralSource',
+          'onboardingCompleted',
+          'isPremium',
+          'premiumPlan',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(docId) && docId == 'info';
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && docId == 'info'
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    match /leaderboard/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && existing().isPublic == true;
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'rating',
+          'blitzRating',
+          'bulletRating',
+          'wins',
+          'country',
+          'countryName',
+          'avatarUrl',
+          'isPremium',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /messages/{messageId} {
+      allow get: if isSignedIn()
+        && isValidId(messageId)
+        && (existing().senderId == request.auth.uid
+          || existing().recipientId == request.auth.uid
+          || existing().recipientId == 'club');
+      allow list: if isSignedIn()
+        && (resource.data.senderId == request.auth.uid
+          || resource.data.recipientId == request.auth.uid
+          || resource.data.recipientId == 'club');
+      allow create: if isVerifiedUser()
+        && isValidId(messageId)
+        && isValidDirectMessage(incoming(), messageId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

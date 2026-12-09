@@ -1,0 +1,225 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Chess player profile stored in Firestore without sensitive email PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "rating": {
+          "type": "integer",
+          "description": "Player Elo rating"
+        },
+        "country": {
+          "type": "string",
+          "description": "ISO country code",
+          "minLength": 2,
+          "maxLength": 4
+        },
+        "countryName": {
+          "type": "string",
+          "description": "Country display name",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Avatar URL",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "provider": {
+          "type": "string",
+          "enum": ["google", "email", "cloud", "facebook"]
+        },
+        "nickname": {
+          "type": "string",
+          "description": "Chosen player nickname",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "age": {
+          "type": "integer",
+          "description": "Player age"
+        },
+        "referralSource": {
+          "type": "string",
+          "description": "How user discovered the platform",
+          "minLength": 0,
+          "maxLength": 60
+        },
+        "onboardingCompleted": {
+          "type": "boolean",
+          "description": "Whether onboarding steps are finished"
+        },
+        "isPremium": {
+          "type": "boolean",
+          "description": "CrownBoard Diamond Premium membership flag"
+        },
+        "premiumPlan": {
+          "type": "string",
+          "enum": ["monthly", "yearly"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "rating",
+        "country",
+        "countryName",
+        "avatarUrl",
+        "provider",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated private PII record for an authenticated chess player.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public chess ranking record without PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "rating": { "type": "integer" },
+        "blitzRating": { "type": "integer" },
+        "bulletRating": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "country": { "type": "string", "minLength": 2, "maxLength": 4 },
+        "countryName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "avatarUrl": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "isPremium": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "name",
+        "rating",
+        "blitzRating",
+        "bulletRating",
+        "wins",
+        "country",
+        "countryName",
+        "avatarUrl",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Player-to-player or club lounge message.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "senderAvatar": { "type": "string", "minLength": 0, "maxLength": 500 },
+        "recipientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "recipientName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "senderId",
+        "senderName",
+        "recipientId",
+        "recipientName",
+        "text",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-scoped chess player profile document."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Owner-only isolated PII document storing verified user email."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Publicly queryable player ratings and rankings."
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Direct and club chess lounge messages."
+    }
+  }
+}

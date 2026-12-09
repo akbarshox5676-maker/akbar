@@ -1,0 +1,6 @@
+{
+  "name": "CrownBoard Chess",
+  "description": "Sleek dark-mode online chess arena with interactive 8x8 board, legal move validation, drag-and-drop pieces, move notation, live clocks, and synthesized audio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

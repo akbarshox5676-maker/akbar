@@ -1,0 +1,166 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Outfit', system-ui, sans-serif;
+    --font-sans: 'DM Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #e6eae5;
+    color: #161816;
+    overflow-x: hidden;
+    transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  .dark body {
+    background-color: #0e1110;
+    color: #f2f4f0;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-tabular {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* iOS 26 Liquid Glass Atmospheric Backdrop + Multi-Theme Support */
+.ios-backdrop {
+  background-color: #e7ece7;
+  background-image:
+    radial-gradient(62% 55% at 14% 12%, rgba(129, 182, 76, 0.22) 0%, transparent 65%),
+    radial-gradient(50% 48% at 88% 18%, rgba(93, 132, 163, 0.18) 0%, transparent 65%),
+    radial-gradient(55% 50% at 72% 88%, rgba(181, 136, 99, 0.14) 0%, transparent 65%);
+}
+
+.dark .ios-backdrop {
+  background-color: #0d100f;
+  background-image:
+    radial-gradient(60% 52% at 15% 10%, rgba(118, 150, 86, 0.20) 0%, transparent 65%),
+    radial-gradient(48% 48% at 88% 15%, rgba(56, 102, 138, 0.17) 0%, transparent 65%),
+    radial-gradient(55% 52% at 62% 92%, rgba(92, 128, 72, 0.13) 0%, transparent 68%);
+}
+
+html[data-app-theme='midnight'] body {
+  background-color: #e5ecf4;
+}
+html.dark[data-app-theme='midnight'] body {
+  background-color: #0a101d;
+}
+html.dark[data-app-theme='midnight'] .app-shell-canvas {
+  background: radial-gradient(70% 55% at 15% 5%, rgba(56, 189, 248, 0.14) 0%, transparent 65%), #0c1322;
+}
+html[data-app-theme='midnight'] .app-shell-canvas {
+  background: radial-gradient(70% 55% at 15% 5%, rgba(56, 189, 248, 0.15) 0%, transparent 65%), #e7eef7;
+}
+
+html[data-app-theme='royal_gold'] body {
+  background-color: #f3ede1;
+}
+html.dark[data-app-theme='royal_gold'] body {
+  background-color: #14110c;
+}
+html.dark[data-app-theme='royal_gold'] .app-shell-canvas {
+  background: radial-gradient(65% 50% at 82% 8%, rgba(212, 168, 79, 0.16) 0%, transparent 62%), #17130e;
+}
+html[data-app-theme='royal_gold'] .app-shell-canvas {
+  background: radial-gradient(65% 50% at 82% 8%, rgba(212, 168, 79, 0.18) 0%, transparent 62%), #f3eee3;
+}
+
+html[data-app-theme='crimson'] body {
+  background-color: #f2eaea;
+}
+html.dark[data-app-theme='crimson'] body {
+  background-color: #150e10;
+}
+html.dark[data-app-theme='crimson'] .app-shell-canvas {
+  background: radial-gradient(65% 50% at 18% 10%, rgba(225, 77, 88, 0.16) 0%, transparent 62%), #191114;
+}
+html[data-app-theme='crimson'] .app-shell-canvas {
+  background: radial-gradient(65% 50% at 18% 10%, rgba(225, 77, 88, 0.14) 0%, transparent 62%), #f3eded;
+}
+
+/* iOS 26 Frosted Liquid Glass Panes */
+.ios-glass {
+  background: rgba(255, 255, 255, 0.62);
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow:
+    0 10px 32px rgba(16, 24, 20, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.dark .ios-glass {
+  background: rgba(28, 32, 30, 0.56);
+  backdrop-filter: blur(30px) saturate(170%);
+  -webkit-backdrop-filter: blur(30px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.ios-glass-subtle {
+  background: rgba(255, 255, 255, 0.42);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.dark .ios-glass-subtle {
+  background: rgba(255, 255, 255, 0.055);
+  backdrop-filter: blur(18px) saturate(145%);
+  -webkit-backdrop-filter: blur(18px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Custom sleek scrollbar for move notation & chat */
+.chess-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.chess-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.chess-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16);
+  border-radius: 999px;
+}
+.dark .chess-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+}
+.chess-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.28);
+}
+.dark .chess-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

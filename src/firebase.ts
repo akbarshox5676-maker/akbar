@@ -1,0 +1,442 @@
+import { initializeApp } from 'firebase/app';
+import {
+  FacebookAuthProvider,
+  GoogleAuthProvider,
+  OAuthProvider,
+  createUserWithEmailAndPassword,
+  getAuth,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  getFirestore,
+  limit,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  where,
+} from 'firebase/firestore';
+import firebaseConfig from '../firebase-applet-config.json';
+import type {
+  DirectMessageItem,
+  LeaderboardEntry,
+  PlayerProfile,
+} from './types/chess';
+
+const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
+export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+export const facebookProvider = new FacebookAuthProvider();
+export const cloudAppleProvider = new OAuthProvider('apple.com');
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+testConnection();
+
+export async function syncFirebaseUserProfile(
+  uid: string,
+  opts: {
+    displayName: string;
+    email?: string | null;
+    avatarUrl?: string | null;
+    provider: 'google' | 'email' | 'cloud' | 'facebook';
+    emailVerified?: boolean;
+  }
+): Promise<PlayerProfile> {
+  const fallbackAvatar = '/src/assets/images/avatar_challenger_1796818611891.jpg';
+  const profilePath = `users/${uid}`;
+  const privatePath = `users/${uid}/private/info`;
+
+  let existingRating = 1500;
+  let existingCountry: PlayerProfile['country'] = 'UZ';
+  let existingCountryName = 'Uzbekistan';
+  let existingName = opts.displayName || 'Player';
+  let existingNickname: string | undefined;
+  let existingAge: number | undefined;
+  let existingReferral: string | undefined;
+  let existingOnboarded = false;
+  let existingIsPremium = false;
+  let existingPremiumPlan: 'monthly' | 'yearly' | undefined;
+
+  if (opts.emailVerified) {
+    try {
+      const snap = await getDoc(doc(db, 'users', uid));
+      if (snap.exists()) {
+        const d = snap.data();
+        if (typeof d.displayName === 'string' && d.displayName.trim()) {
+          existingName = d.displayName;
+        }
+        if (typeof d.rating === 'number') existingRating = d.rating;
+        if (typeof d.country === 'string') existingCountry = d.country as PlayerProfile['country'];
+        if (typeof d.countryName === 'string') existingCountryName = d.countryName;
+        if (typeof d.nickname === 'string') existingNickname = d.nickname;
+        if (typeof d.age === 'number') existingAge = d.age;
+        if (typeof d.referralSource === 'string') existingReferral = d.referralSource;
+        if (typeof d.onboardingCompleted === 'boolean') {
+          existingOnboarded = d.onboardingCompleted;
+        }
+        if (typeof d.isPremium === 'boolean') existingIsPremium = d.isPremium;
+        if (d.premiumPlan === 'monthly' || d.premiumPlan === 'yearly') {
+          existingPremiumPlan = d.premiumPlan;
+        }
+      } else {
+        await setDoc(doc(db, 'users', uid), {
+          uid,
+          displayName: existingName.slice(0, 60) || 'Player',
+          rating: existingRating,
+          country: existingCountry,
+          countryName: existingCountryName,
+          avatarUrl: (opts.avatarUrl || fallbackAvatar).slice(0, 500),
+          provider: opts.provider,
+          onboardingCompleted: false,
+          isPremium: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+
+        if (opts.email) {
+          try {
+            await setDoc(doc(db, 'users', uid, 'private', 'info'), {
+              uid,
+              email: opts.email.slice(0, 200),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } catch (err) {
+            handleFirestoreError(err, OperationType.WRITE, privatePath);
+          }
+        }
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('permission')) {
+        handleFirestoreError(err, OperationType.WRITE, profilePath);
+      }
+    }
+  }
+
+  return {
+    uid,
+    name: existingNickname || existingName,
+    nickname: existingNickname,
+    age: existingAge,
+    referralSource: existingReferral,
+    onboardingCompleted: existingOnboarded,
+    provider: opts.provider,
+    rating: existingRating,
+    country: existingCountry,
+    countryName: existingCountryName,
+    avatarUrl: opts.avatarUrl || fallbackAvatar,
+    isPremium: existingIsPremium,
+    premiumPlan: existingPremiumPlan,
+  };
+}
+
+export async function saveOnboardingProfile(data: {
+  nickname: string;
+  age: number;
+  referralSource: string;
+}): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+
+  const cleanNickname = data.nickname.trim().slice(0, 40) || 'Player';
+  const cleanAge = Math.min(120, Math.max(5, Math.round(data.age)));
+  const cleanReferral = data.referralSource.trim().slice(0, 60);
+  const profilePath = `users/${user.uid}`;
+
+  try {
+    await setDoc(
+      doc(db, 'users', user.uid),
+      {
+        displayName: cleanNickname.slice(0, 60),
+        nickname: cleanNickname,
+        age: cleanAge,
+        referralSource: cleanReferral,
+        onboardingCompleted: true,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('permission')) {
+      handleFirestoreError(err, OperationType.UPDATE, profilePath);
+    }
+  }
+}
+
+export async function savePremiumMembership(plan: 'monthly' | 'yearly'): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const profilePath = `users/${user.uid}`;
+
+  try {
+    await setDoc(
+      doc(db, 'users', user.uid),
+      {
+        isPremium: true,
+        premiumPlan: plan,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('permission')) {
+      handleFirestoreError(err, OperationType.UPDATE, profilePath);
+    }
+  }
+}
+
+export async function syncLeaderboardProfile(profile: PlayerProfile): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+
+  const rapid = Math.min(3500, Math.max(100, Math.round(profile.rating || 1500)));
+  const blitz = Math.min(3500, Math.max(100, rapid - 120));
+  const bullet = Math.min(3500, Math.max(100, rapid - 210));
+  const cleanName = (profile.nickname || profile.name || 'Player').slice(0, 60);
+  const lbRef = doc(db, 'leaderboard', user.uid);
+
+  try {
+    const existing = await getDoc(lbRef);
+    const basePayload = {
+      uid: user.uid,
+      name: cleanName,
+      rating: rapid,
+      blitzRating: blitz,
+      bulletRating: bullet,
+      wins: existing.exists() && typeof existing.data().wins === 'number' ? existing.data().wins : 12,
+      country: profile.country || 'UZ',
+      countryName: (profile.countryName || 'Uzbekistan').slice(0, 60),
+      avatarUrl: (
+        profile.avatarUrl || '/src/assets/images/avatar_challenger_1796818611891.jpg'
+      ).slice(0, 500),
+      isPremium: Boolean(profile.isPremium),
+      isPublic: true,
+      updatedAt: serverTimestamp(),
+    };
+
+    if (existing.exists()) {
+      await setDoc(lbRef, basePayload, { merge: true });
+    } else {
+      await setDoc(lbRef, {
+        ...basePayload,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('permission')) {
+      handleFirestoreError(err, OperationType.WRITE, `leaderboard/${user.uid}`);
+    }
+  }
+}
+
+export async function fetchFirestoreLeaderboard(): Promise<LeaderboardEntry[]> {
+  if (!auth.currentUser) return [];
+  try {
+    const q = query(
+      collection(db, 'leaderboard'),
+      where('isPublic', '==', true),
+      orderBy('rating', 'desc'),
+      limit(25)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        uid: String(data.uid || d.id),
+        name: String(data.name || 'Player'),
+        rating: Number(data.rating) || 1500,
+        blitzRating: Number(data.blitzRating) || 1380,
+        bulletRating: Number(data.bulletRating) || 1290,
+        wins: Number(data.wins) || 0,
+        country: (data.country as LeaderboardEntry['country']) || 'UZ',
+        countryName: String(data.countryName || 'Uzbekistan'),
+        avatarUrl: String(
+          data.avatarUrl || '/src/assets/images/avatar_challenger_1796818611891.jpg'
+        ),
+        isPremium: Boolean(data.isPremium),
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchFirestoreMessages(): Promise<DirectMessageItem[]> {
+  const user = auth.currentUser;
+  if (!user) return [];
+  try {
+    const clubQ = query(
+      collection(db, 'messages'),
+      where('recipientId', '==', 'club'),
+      orderBy('createdAt', 'desc'),
+      limit(30)
+    );
+    const inboxQ = query(
+      collection(db, 'messages'),
+      where('recipientId', '==', user.uid),
+      orderBy('createdAt', 'desc'),
+      limit(20)
+    );
+    const sentQ = query(
+      collection(db, 'messages'),
+      where('senderId', '==', user.uid),
+      orderBy('createdAt', 'desc'),
+      limit(20)
+    );
+    const [clubSnap, inboxSnap, sentSnap] = await Promise.all([
+      getDocs(clubQ),
+      getDocs(inboxQ),
+      getDocs(sentQ),
+    ]);
+    const map = new Map<string, DirectMessageItem>();
+    for (const s of [clubSnap, inboxSnap, sentSnap]) {
+      for (const d of s.docs) {
+        const data = d.data();
+        const ts =
+          data.createdAt && typeof data.createdAt.toDate === 'function'
+            ? data.createdAt.toDate().toISOString()
+            : new Date().toISOString();
+        map.set(d.id, {
+          id: String(data.id || d.id),
+          senderId: String(data.senderId || ''),
+          senderName: String(data.senderName || 'Player'),
+          senderAvatar: typeof data.senderAvatar === 'string' ? data.senderAvatar : undefined,
+          recipientId: String(data.recipientId || 'club'),
+          recipientName: String(data.recipientName || 'Chess Lounge'),
+          text: String(data.text || ''),
+          createdAt: ts,
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+export async function sendFirestoreMessage(params: {
+  senderName: string;
+  senderAvatar?: string;
+  recipientId: string;
+  recipientName: string;
+  text: string;
+}): Promise<DirectMessageItem | null> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return null;
+
+  const cleanText = params.text.trim().slice(0, 400);
+  if (!cleanText) return null;
+
+  const msgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const cleanRecipientId = params.recipientId.replace(/[^a-zA-Z0-9_\-]/g, '') || 'club';
+
+  try {
+    await setDoc(doc(db, 'messages', msgId), {
+      id: msgId,
+      senderId: user.uid,
+      senderName: params.senderName.trim().slice(0, 60) || 'Player',
+      senderAvatar: (
+        params.senderAvatar || '/src/assets/images/avatar_challenger_1796818611891.jpg'
+      ).slice(0, 500),
+      recipientId: cleanRecipientId.slice(0, 128),
+      recipientName: params.recipientName.trim().slice(0, 60) || 'Chess Lounge',
+      text: cleanText,
+      createdAt: serverTimestamp(),
+    });
+    return {
+      id: msgId,
+      senderId: user.uid,
+      senderName: params.senderName.trim().slice(0, 60) || 'Player',
+      senderAvatar: params.senderAvatar,
+      recipientId: cleanRecipientId,
+      recipientName: params.recipientName,
+      text: cleanText,
+      createdAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('permission')) {
+      handleFirestoreError(err, OperationType.CREATE, `messages/${msgId}`);
+    }
+    return null;
+  }
+}
+
+export {
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  signOut,
+};
