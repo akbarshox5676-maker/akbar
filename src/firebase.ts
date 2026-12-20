@@ -108,6 +108,9 @@ async function testConnection() {
 }
 testConnection();
 
+const inFlightProfileSyncs = new Map<string, Promise<PlayerProfile>>();
+const inFlightLeaderboardSyncs = new Map<string, Promise<void>>();
+
 export async function syncFirebaseUserProfile(
   uid: string,
   opts: {
@@ -118,92 +121,112 @@ export async function syncFirebaseUserProfile(
     emailVerified?: boolean;
   }
 ): Promise<PlayerProfile> {
-  const fallbackAvatar = '/src/assets/images/avatar_challenger_1796818611891.jpg';
-  const profilePath = `users/${uid}`;
-  const privatePath = `users/${uid}/private/info`;
-
-  let existingRating = 1500;
-  let existingCountry: PlayerProfile['country'] = 'UZ';
-  let existingCountryName = 'Uzbekistan';
-  let existingName = opts.displayName || 'Player';
-  let existingNickname: string | undefined;
-  let existingAge: number | undefined;
-  let existingReferral: string | undefined;
-  let existingOnboarded = false;
-  let existingIsPremium = false;
-  let existingPremiumPlan: 'monthly' | 'yearly' | undefined;
-
-  if (opts.emailVerified) {
-    try {
-      const snap = await getDoc(doc(db, 'users', uid));
-      if (snap.exists()) {
-        const d = snap.data();
-        if (typeof d.displayName === 'string' && d.displayName.trim()) {
-          existingName = d.displayName;
-        }
-        if (typeof d.rating === 'number') existingRating = d.rating;
-        if (typeof d.country === 'string') existingCountry = d.country as PlayerProfile['country'];
-        if (typeof d.countryName === 'string') existingCountryName = d.countryName;
-        if (typeof d.nickname === 'string') existingNickname = d.nickname;
-        if (typeof d.age === 'number') existingAge = d.age;
-        if (typeof d.referralSource === 'string') existingReferral = d.referralSource;
-        if (typeof d.onboardingCompleted === 'boolean') {
-          existingOnboarded = d.onboardingCompleted;
-        }
-        if (typeof d.isPremium === 'boolean') existingIsPremium = d.isPremium;
-        if (d.premiumPlan === 'monthly' || d.premiumPlan === 'yearly') {
-          existingPremiumPlan = d.premiumPlan;
-        }
-      } else {
-        await setDoc(doc(db, 'users', uid), {
-          uid,
-          displayName: existingName.slice(0, 60) || 'Player',
-          rating: existingRating,
-          country: existingCountry,
-          countryName: existingCountryName,
-          avatarUrl: (opts.avatarUrl || fallbackAvatar).slice(0, 500),
-          provider: opts.provider,
-          onboardingCompleted: false,
-          isPremium: false,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        if (opts.email) {
-          try {
-            await setDoc(doc(db, 'users', uid, 'private', 'info'), {
-              uid,
-              email: opts.email.slice(0, 200),
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          } catch (err) {
-            handleFirestoreError(err, OperationType.WRITE, privatePath);
-          }
-        }
-      }
-    } catch (err) {
-      if (err instanceof Error && err.message.includes('permission')) {
-        handleFirestoreError(err, OperationType.WRITE, profilePath);
-      }
-    }
+  const existingPromise = inFlightProfileSyncs.get(uid);
+  if (existingPromise) {
+    return existingPromise;
   }
 
-  return {
-    uid,
-    name: existingNickname || existingName,
-    nickname: existingNickname,
-    age: existingAge,
-    referralSource: existingReferral,
-    onboardingCompleted: existingOnboarded,
-    provider: opts.provider,
-    rating: existingRating,
-    country: existingCountry,
-    countryName: existingCountryName,
-    avatarUrl: opts.avatarUrl || fallbackAvatar,
-    isPremium: existingIsPremium,
-    premiumPlan: existingPremiumPlan,
-  };
+  const task = (async (): Promise<PlayerProfile> => {
+    const fallbackAvatar = '/src/assets/images/avatar_challenger_1796818611891.jpg';
+    const profilePath = `users/${uid}`;
+    const privatePath = `users/${uid}/private/info`;
+
+    let existingRating = 1500;
+    let existingCountry: PlayerProfile['country'] = 'UZ';
+    let existingCountryName = 'Uzbekistan';
+    let existingName = (opts.displayName || '').trim().slice(0, 60) || 'Player';
+    let existingNickname: string | undefined;
+    let existingAge: number | undefined;
+    let existingReferral: string | undefined;
+    let existingOnboarded = false;
+    let existingIsPremium = false;
+    let existingPremiumPlan: 'monthly' | 'yearly' | undefined;
+
+    if (opts.emailVerified) {
+      try {
+        const snap = await getDoc(doc(db, 'users', uid));
+        if (snap.exists()) {
+          const d = snap.data();
+          if (typeof d.displayName === 'string' && d.displayName.trim()) {
+            existingName = d.displayName.trim().slice(0, 60);
+          }
+          if (typeof d.rating === 'number') existingRating = Math.min(3500, Math.max(100, Math.round(d.rating)));
+          if (typeof d.country === 'string') existingCountry = d.country as PlayerProfile['country'];
+          if (typeof d.countryName === 'string' && d.countryName.trim().length >= 2) {
+            existingCountryName = d.countryName.trim().slice(0, 60);
+          }
+          if (typeof d.nickname === 'string' && d.nickname.trim()) existingNickname = d.nickname;
+          if (typeof d.age === 'number') existingAge = d.age;
+          if (typeof d.referralSource === 'string') existingReferral = d.referralSource;
+          if (typeof d.onboardingCompleted === 'boolean') {
+            existingOnboarded = d.onboardingCompleted;
+          }
+          if (typeof d.isPremium === 'boolean') existingIsPremium = d.isPremium;
+          if (d.premiumPlan === 'monthly' || d.premiumPlan === 'yearly') {
+            existingPremiumPlan = d.premiumPlan;
+          }
+        } else {
+          await setDoc(doc(db, 'users', uid), {
+            uid,
+            displayName: existingName.trim().slice(0, 60) || 'Player',
+            rating: existingRating,
+            country: existingCountry,
+            countryName: existingCountryName,
+            avatarUrl: (opts.avatarUrl || fallbackAvatar).slice(0, 500),
+            provider: opts.provider,
+            onboardingCompleted: false,
+            isPremium: false,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+
+          const cleanEmail = (opts.email || '').trim().slice(0, 200);
+          if (cleanEmail.length >= 3) {
+            try {
+              const privSnap = await getDoc(doc(db, 'users', uid, 'private', 'info'));
+              if (!privSnap.exists()) {
+                await setDoc(doc(db, 'users', uid, 'private', 'info'), {
+                  uid,
+                  email: cleanEmail,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            } catch (err) {
+              handleFirestoreError(err, OperationType.WRITE, privatePath);
+            }
+          }
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('permission')) {
+          handleFirestoreError(err, OperationType.WRITE, profilePath);
+        }
+      }
+    }
+
+    return {
+      uid,
+      name: existingNickname || existingName,
+      nickname: existingNickname,
+      age: existingAge,
+      referralSource: existingReferral,
+      onboardingCompleted: existingOnboarded,
+      provider: opts.provider,
+      rating: existingRating,
+      country: existingCountry,
+      countryName: existingCountryName,
+      avatarUrl: opts.avatarUrl || fallbackAvatar,
+      isPremium: existingIsPremium,
+      premiumPlan: existingPremiumPlan,
+    };
+  })();
+
+  inFlightProfileSyncs.set(uid, task);
+  try {
+    return await task;
+  } finally {
+    inFlightProfileSyncs.delete(uid);
+  }
 }
 
 export async function saveOnboardingProfile(data: {
@@ -265,66 +288,80 @@ export async function syncLeaderboardProfile(profile: PlayerProfile): Promise<vo
   const user = auth.currentUser;
   if (!user || !user.emailVerified) return;
 
-  const rapid = Math.min(3500, Math.max(100, Math.round(profile.rating || 1500)));
-  const blitz = Math.min(3500, Math.max(100, rapid - 120));
-  const bullet = Math.min(3500, Math.max(100, rapid - 210));
-  const cleanName = (profile.nickname || profile.name || 'Player').trim().slice(0, 60) || 'Player';
-  const rawCountry = (profile.country || 'UZ').trim().slice(0, 4);
-  const cleanCountry = rawCountry.length >= 2 ? rawCountry : 'UZ';
-  const rawCountryName = (profile.countryName || 'Uzbekistan').trim().slice(0, 60);
-  const cleanCountryName = rawCountryName.length >= 2 ? rawCountryName : 'Uzbekistan';
-  const cleanAvatarUrl = (
-    profile.avatarUrl || '/src/assets/images/avatar_challenger_1796818611891.jpg'
-  ).slice(0, 500);
-  const lbRef = doc(db, 'leaderboard', user.uid);
-  const lbPath = `leaderboard/${user.uid}`;
-
-  let existingSnap;
-  try {
-    existingSnap = await getDoc(lbRef);
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('permission')) {
-      handleFirestoreError(err, OperationType.GET, lbPath);
-    }
-    return;
+  const existingTask = inFlightLeaderboardSyncs.get(user.uid);
+  if (existingTask) {
+    return existingTask;
   }
 
-  const existingData = existingSnap.exists() ? existingSnap.data() : null;
-  const rawWins = existingData && typeof existingData.wins === 'number' ? existingData.wins : 12;
-  const cleanWins = Math.min(100000, Math.max(0, Math.round(rawWins)));
+  const task = (async () => {
+    const rapid = Math.min(3500, Math.max(100, Math.round(profile.rating || 1500)));
+    const blitz = Math.min(3500, Math.max(100, rapid - 120));
+    const bullet = Math.min(3500, Math.max(100, rapid - 210));
+    const cleanName = (profile.nickname || profile.name || 'Player').trim().slice(0, 60) || 'Player';
+    const rawCountry = (profile.country || 'UZ').trim().slice(0, 4);
+    const cleanCountry = rawCountry.length >= 2 ? rawCountry : 'UZ';
+    const rawCountryName = (profile.countryName || 'Uzbekistan').trim().slice(0, 60);
+    const cleanCountryName = rawCountryName.length >= 2 ? rawCountryName : 'Uzbekistan';
+    const cleanAvatarUrl = (
+      profile.avatarUrl || '/src/assets/images/avatar_challenger_1796818611891.jpg'
+    ).slice(0, 500);
+    const lbRef = doc(db, 'leaderboard', user.uid);
+    const lbPath = `leaderboard/${user.uid}`;
 
-  const basePayload = {
-    uid: user.uid,
-    name: cleanName,
-    rating: rapid,
-    blitzRating: blitz,
-    bulletRating: bullet,
-    wins: cleanWins,
-    country: cleanCountry,
-    countryName: cleanCountryName,
-    avatarUrl: cleanAvatarUrl,
-    isPremium: Boolean(profile.isPremium),
-    isPublic: true,
-    updatedAt: serverTimestamp(),
-  };
+    let existingSnap;
+    try {
+      existingSnap = await getDoc(lbRef);
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('permission')) {
+        handleFirestoreError(err, OperationType.GET, lbPath);
+      }
+      return;
+    }
 
+    const existingData = existingSnap.exists() ? existingSnap.data() : null;
+    const rawWins = existingData && typeof existingData.wins === 'number' ? existingData.wins : 12;
+    const cleanWins = Math.min(100000, Math.max(0, Math.round(rawWins)));
+
+    const basePayload = {
+      uid: user.uid,
+      name: cleanName,
+      rating: rapid,
+      blitzRating: blitz,
+      bulletRating: bullet,
+      wins: cleanWins,
+      country: cleanCountry,
+      countryName: cleanCountryName,
+      avatarUrl: cleanAvatarUrl,
+      isPremium: Boolean(profile.isPremium),
+      isPublic: true,
+      updatedAt: serverTimestamp(),
+    };
+
+    try {
+      if (existingSnap.exists()) {
+        await setDoc(lbRef, basePayload, { merge: true });
+      } else {
+        await setDoc(lbRef, {
+          ...basePayload,
+          createdAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('permission')) {
+        handleFirestoreError(
+          err,
+          existingSnap.exists() ? OperationType.UPDATE : OperationType.CREATE,
+          lbPath
+        );
+      }
+    }
+  })();
+
+  inFlightLeaderboardSyncs.set(user.uid, task);
   try {
-    if (existingSnap.exists()) {
-      await setDoc(lbRef, basePayload, { merge: true });
-    } else {
-      await setDoc(lbRef, {
-        ...basePayload,
-        createdAt: serverTimestamp(),
-      });
-    }
-  } catch (err) {
-    if (err instanceof Error && err.message.includes('permission')) {
-      handleFirestoreError(
-        err,
-        existingSnap.exists() ? OperationType.UPDATE : OperationType.CREATE,
-        lbPath
-      );
-    }
+    await task;
+  } finally {
+    inFlightLeaderboardSyncs.delete(user.uid);
   }
 }
 

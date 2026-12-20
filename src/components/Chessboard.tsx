@@ -149,16 +149,33 @@ export function Chessboard({
     if (isPlayerTurn) {
       setPremoveFrom(null);
     }
-  }, [fen, isPlayerTurn]);
+  }, [fen, isPlayerTurn, canInteract]);
 
   const canPremoveNow = Boolean(
     enablePremoves && onSetPremove && playerColor && !isPlayerTurn && !chess.isGameOver()
   );
 
-  const activeSourceSquare = dragState?.isDragging ? dragState.from : selectedSquare;
-  const legalMovesForSource = activeSourceSquare
-    ? chess.moves({ square: activeSourceSquare, verbose: true })
-    : [];
+  const canControlPiece = useCallback(
+    (piece: { type: PieceSymbol; color: Color } | null | undefined): boolean => {
+      if (!canInteract || !isPlayerTurn || !piece) return false;
+      if (piece.color !== activeTurn) return false;
+      if (playerColor && piece.color !== playerColor) return false;
+      return true;
+    },
+    [activeTurn, canInteract, isPlayerTurn, playerColor]
+  );
+
+  const activeSourceSquare =
+    canInteract && isPlayerTurn
+      ? dragState?.isDragging
+        ? dragState.from
+        : selectedSquare
+      : null;
+  const activeSourcePiece = activeSourceSquare ? chess.get(activeSourceSquare) : null;
+  const legalMovesForSource =
+    activeSourceSquare && canControlPiece(activeSourcePiece)
+      ? chess.moves({ square: activeSourceSquare, verbose: true })
+      : [];
   const legalTargets = new Map<Square, { isCapture: boolean; isPromotion: boolean }>();
   for (const m of legalMovesForSource) {
     legalTargets.set(m.to, {
@@ -194,18 +211,20 @@ export function Chessboard({
 
   const attemptMove = useCallback(
     (from: Square, to: Square) => {
+      if (!canInteract || !isPlayerTurn) return false;
       const localChess = new Chess(fen);
+      const movingPiece = localChess.get(from);
+      if (!movingPiece || movingPiece.color !== localChess.turn()) return false;
+      if (playerColor && movingPiece.color !== playerColor) return false;
+
       const moves = localChess.moves({ square: from, verbose: true });
       const matching = moves.filter((m) => m.to === to);
       if (matching.length === 0) return false;
 
       if (matching.some((m) => Boolean(m.promotion))) {
-        const piece = localChess.get(from);
-        if (piece) {
-          setPendingPromotion({ from, to, color: piece.color });
-          setSelectedSquare(null);
-          return true;
-        }
+        setPendingPromotion({ from, to, color: movingPiece.color });
+        setSelectedSquare(null);
+        return true;
       }
 
       const ok = onMove(from, to);
@@ -214,7 +233,7 @@ export function Chessboard({
       }
       return ok;
     },
-    [fen, onMove]
+    [canInteract, fen, isPlayerTurn, onMove, playerColor]
   );
 
   useEffect(() => {
@@ -244,10 +263,14 @@ export function Chessboard({
       const dropSq = getSquareFromPoint(e.clientX, e.clientY);
 
       if (dragState.isDragging) {
-        if (dropSq && dropSq !== dragState.from) {
+        if (
+          dropSq &&
+          dropSq !== dragState.from &&
+          canControlPiece(dragState.piece)
+        ) {
           attemptMove(dragState.from, dropSq);
         }
-      } else {
+      } else if (canControlPiece(dragState.piece)) {
         if (selectedSquare === dragState.from) {
           setSelectedSquare(null);
         } else {
@@ -267,7 +290,7 @@ export function Chessboard({
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [attemptMove, dragState, getSquareFromPoint, selectedSquare]);
+  }, [attemptMove, canControlPiece, dragState, getSquareFromPoint, selectedSquare]);
 
   const handleSquarePointerDown = (
     e: React.PointerEvent<HTMLDivElement>,
@@ -306,7 +329,7 @@ export function Chessboard({
       return;
     }
 
-    if (!canInteract) return;
+    if (!canInteract || !isPlayerTurn) return;
     if (pendingPromotion) {
       setPendingPromotion(null);
       return;
@@ -318,7 +341,7 @@ export function Chessboard({
       return;
     }
 
-    if (piece && piece.color === activeTurn) {
+    if (piece && canControlPiece(piece)) {
       e.preventDefault();
       const boardEl = boardRef.current;
       const squareSize = boardEl ? boardEl.getBoundingClientRect().width / 8 : 64;
@@ -427,7 +450,7 @@ export function Chessboard({
                 role="gridcell"
                 aria-label={`${square}${piece ? ` ${piece.color === 'w' ? 'White' : 'Black'} ${piece.type}` : ''}`}
                 className={`relative flex items-center justify-center transition-colors duration-150 ${
-                  canInteract && piece && piece.color === activeTurn
+                  canControlPiece(piece)
                     ? 'cursor-grab active:cursor-grabbing'
                     : targetInfo || (canPremoveNow && piece?.color === playerColor)
                     ? 'cursor-pointer'
@@ -562,7 +585,13 @@ export function Chessboard({
                   key={promoType}
                   type="button"
                   onClick={() => {
-                    onMove(pendingPromotion.from, pendingPromotion.to, promoType);
+                    if (
+                      canInteract &&
+                      isPlayerTurn &&
+                      (!playerColor || pendingPromotion.color === playerColor)
+                    ) {
+                      onMove(pendingPromotion.from, pendingPromotion.to, promoType);
+                    }
                     setPendingPromotion(null);
                   }}
                   className="w-14 h-14 p-2 rounded-xl ios-glass-subtle hover:bg-[#81b64c]/30 transition-colors cursor-pointer"

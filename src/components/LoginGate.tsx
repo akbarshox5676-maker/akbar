@@ -254,13 +254,30 @@ export function LoginGate({
 
     try {
       const cred = await signInWithPopup(auth, provider);
-      const profile = await syncFirebaseUserProfile(cred.user.uid, {
-        displayName: cred.user.displayName || cred.user.email?.split('@')[0] || 'Player',
-        email: cred.user.email,
-        avatarUrl: cred.user.photoURL,
+      const fallbackProfile: PlayerProfile = {
+        uid: cred.user.uid,
+        name: cred.user.displayName || cred.user.email?.split('@')[0] || 'Player',
         provider: providerKey,
-        emailVerified: cred.user.emailVerified,
-      });
+        rating: 1500,
+        country: 'UZ',
+        countryName: 'Uzbekistan',
+        avatarUrl:
+          cred.user.photoURL || '/src/assets/images/avatar_challenger_1796818611891.jpg',
+      };
+
+      let profile: PlayerProfile = fallbackProfile;
+      try {
+        profile = await syncFirebaseUserProfile(cred.user.uid, {
+          displayName: fallbackProfile.name,
+          email: cred.user.email,
+          avatarUrl: cred.user.photoURL,
+          provider: providerKey,
+          emailVerified: cred.user.emailVerified,
+        });
+      } catch {
+        // Proceed with verified auth user profile; background sync retries on auth state change
+      }
+
       syncLeaderboardProfile(profile).catch(() => {});
       registerPlayerOnServer(profile).catch(() => {});
       onSuccess({
@@ -269,7 +286,15 @@ export function LoginGate({
       });
     } catch (err) {
       const code = (err as { code?: string })?.code ?? '';
-      if (code === 'auth/popup-closed-by-user') {
+      const host =
+        typeof window !== 'undefined' ? window.location.hostname : '';
+      if (code === 'auth/unauthorized-domain') {
+        setErrorMsg(
+          isUz
+            ? `Bu domen (${host}) Firebase'da ruxsat berilgan domenlar ro‘yxatiga qo‘shilmagan. Firebase Console → Authentication → Settings → Authorized domains bo‘limiga "${host}" ni qo‘shing.`
+            : `This domain (${host}) is not in Firebase Authorized Domains. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`
+        );
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setErrorMsg(
           isUz
             ? 'Kirish oynasi yopildi. Qaytadan urinib ko‘ring.'
@@ -278,23 +303,46 @@ export function LoginGate({
       } else if (code === 'auth/popup-blocked') {
         setErrorMsg(
           isUz
-            ? 'Brauzer qalqib chiquvchi oynani blokladi. Ruxsat bering.'
-            : 'Browser blocked the sign-in popup. Please allow popups.'
+            ? 'Brauzer qalqib chiquvchi oynani blokladi. Brauzer sozlamalaridan pop-up oynalarga ruxsat bering va qayta bosing.'
+            : 'Browser blocked the sign-in popup. Please allow popups and try again.'
         );
       } else if (code === 'auth/operation-not-allowed') {
-        const providerLabel = providerKey === 'cloud' ? 'Apple / Cloud' : 'Facebook';
+        const providerLabel =
+          providerKey === 'google'
+            ? 'Google'
+            : providerKey === 'cloud'
+            ? 'Apple / Cloud'
+            : 'Facebook';
         setErrorMsg(
           isUz
-            ? `${providerLabel} provayderi Firebase Console (Authentication → Sign-in method) bo‘limida yoqilmagan. Hozircha Google orqali haqiqiy ruxsat bilan yoki Email/Parol bilan kirishingiz mumkin.`
-            : `${providerLabel} sign-in must be enabled in Firebase Console (Authentication → Sign-in method). You can sign in right now with Google or Email/Password.`
+            ? `${providerLabel} provayderi Firebase Console (Authentication → Sign-in method) bo‘limida yoqilmagan.`
+            : `${providerLabel} sign-in must be enabled in Firebase Console (Authentication → Sign-in method).`
+        );
+      } else if (code === 'auth/account-exists-with-different-credential') {
+        setErrorMsg(
+          isUz
+            ? 'Bu email boshqa kirish usuli bilan ro‘yxatdan o‘tgan. Avval Email/Parol yoki o‘sha provayder bilan kiring.'
+            : 'An account already exists with this email using a different sign-in method.'
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setErrorMsg(
+          isUz
+            ? 'Internet yoki Firebase serveri bilan aloqa uzildi. Qaytadan urinib ko‘ring.'
+            : 'Network error while connecting to Firebase. Please try again.'
+        );
+      } else if (code === 'auth/internal-error' || code === 'auth/invalid-api-key') {
+        setErrorMsg(
+          isUz
+            ? 'Firebase sozlamasida xatolik yuz berdi. Sahifani yangilab qayta urinib ko‘ring yoki Email/Parol bilan kiring.'
+            : 'Firebase sign-in encountered a configuration error. Refresh and try again, or use Email/Password.'
         );
       } else {
         setErrorMsg(
-          err instanceof Error
+          err instanceof Error && !err.message.trim().startsWith('{')
             ? err.message
             : isUz
-            ? 'Provayder orqali kirib bo‘lmadi.'
-            : 'Unable to complete provider sign-in.'
+            ? 'Google orqali kirishda xatolik yuz berdi. Qaytadan urinib ko‘ring.'
+            : 'Unable to complete provider sign-in. Please try again.'
         );
       }
     } finally {

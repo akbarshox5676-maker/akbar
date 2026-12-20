@@ -34,6 +34,7 @@ interface NewGameModalProps {
   onFindOnlineMatch: (timeControlId: TimeControlId) => void;
   onCancelMatchmaking: () => void;
   onQuickConnect?: (tc: TimeControlId) => void;
+  onlineError?: string | null;
 }
 
 export function NewGameModal({
@@ -52,6 +53,7 @@ export function NewGameModal({
   onFindOnlineMatch,
   onCancelMatchmaking,
   onQuickConnect,
+  onlineError = null,
 }: NewGameModalProps) {
   const isUz = language === 'uz';
   const [timeControlId, setTimeControlId] = useState<TimeControlId>(currentTimeControl);
@@ -187,6 +189,12 @@ export function NewGameModal({
                 </span>
               </div>
 
+              {onlineError && (
+                <div className="px-3 py-2 rounded-xl bg-[#dc2626]/15 border border-[#dc2626]/40 text-xs font-medium text-[#b91c1c] dark:text-[#fca5a5]">
+                  {onlineError}
+                </div>
+              )}
+
               {/* Quick Matchmaking */}
               {isSearchingMatch ? (
                 <div className="p-3.5 rounded-2xl ios-glass-subtle flex items-center justify-between gap-3">
@@ -245,25 +253,36 @@ export function NewGameModal({
                 </div>
 
                 <div className="p-3 rounded-2xl ios-glass-subtle space-y-2.5">
-                  <div className="text-xs font-semibold">Join by Room Code</div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="text-xs font-semibold">
+                    {isUz ? 'Xona kodi yoki havola bilan kirish' : 'Join by Room Code or Link'}
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const raw = roomCodeInput.trim();
+                      if (!raw) return;
+                      const match = raw.match(/[?&]room=([a-zA-Z0-9_-]+)/i);
+                      const cleaned = (match?.[1] ?? raw).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+                      if (cleaned) onJoinOnlineRoom(cleaned);
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
                     <input
                       type="text"
                       value={roomCodeInput}
-                      onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
-                      placeholder="e.g. K7M4P2"
-                      maxLength={8}
+                      onChange={(e) => setRoomCodeInput(e.target.value)}
+                      placeholder={isUz ? 'K7M4P2 yoki link' : 'K7M4P2 or URL'}
+                      maxLength={240}
                       className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white/70 dark:bg-black/25 border border-black/10 dark:border-white/12 text-xs font-mono-tabular uppercase outline-none focus:border-[#81b64c]"
                     />
                     <button
-                      type="button"
+                      type="submit"
                       disabled={!wsConnected || !roomCodeInput.trim()}
-                      onClick={() => onJoinOnlineRoom(roomCodeInput.trim())}
                       className="px-3 py-1.5 rounded-xl bg-[#81b64c] hover:bg-[#95c75f] text-[#141a0d] text-xs font-bold disabled:opacity-40 cursor-pointer"
                     >
-                      Join
+                      {isUz ? 'Kirish' : 'Join'}
                     </button>
-                  </div>
+                  </form>
                 </div>
               </div>
 

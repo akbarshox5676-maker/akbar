@@ -1115,13 +1115,21 @@ export default function App() {
   );
 
   const executeMove = useCallback(
-    (from: Square, to: Square, promotion?: PieceSymbol): boolean => {
+    (
+      from: Square,
+      to: Square,
+      promotion?: PieceSymbol,
+      isBotMove = false
+    ): boolean => {
       if (gameStatus !== 'PLAYING') return false;
 
       if (gameMode === 'online') {
+        if (isBotMove) return false;
         if (!onlineRoom || onlineRoom.yourColor === 'spectator') return false;
         if (activeTurn !== onlineRoom.yourColor) return false;
         const test = new Chess(fen);
+        const movingPiece = test.get(from);
+        if (!movingPiece || movingPiece.color !== onlineRoom.yourColor) return false;
         try {
           const valid = test.move({ from, to, promotion: promotion ?? 'q' });
           if (!valid) return false;
@@ -1138,7 +1146,16 @@ export default function App() {
         return true;
       }
 
+      if (gameMode === 'bot') {
+        if (!isBotMove && activeTurn !== humanColor) return false;
+        if (isBotMove && activeTurn === humanColor) return false;
+      }
+
       const game = new Chess(fen);
+      const movingPiece = game.get(from);
+      if (!movingPiece || movingPiece.color !== game.turn()) return false;
+      if (gameMode === 'bot' && !isBotMove && movingPiece.color !== humanColor) return false;
+
       let moveResult;
       try {
         moveResult = game.move({
@@ -1251,7 +1268,13 @@ export default function App() {
 
       return true;
     },
-    [activeTurn, fen, finishLocalGame, gameMode, gameStatus, moves, onlineRoom, sendWs]
+    [activeTurn, fen, finishLocalGame, gameMode, gameStatus, humanColor, moves, onlineRoom, sendWs]
+  );
+
+  const handlePlayerMove = useCallback(
+    (from: Square, to: Square, promotion?: PieceSymbol): boolean =>
+      executeMove(from, to, promotion, false),
+    [executeMove]
   );
 
   // Bot move trigger
@@ -1266,7 +1289,7 @@ export default function App() {
       const best = findBestMove(fen, difficulty);
       setIsBotThinking(false);
       if (best) {
-        executeMove(best.from, best.to, best.promotion);
+        executeMove(best.from, best.to, best.promotion, true);
       }
     }, delay);
 
@@ -1577,9 +1600,27 @@ export default function App() {
   };
 
   const handleCreateFriendInviteRoom = () => {
-    if (isOffline) return;
+    if (isOffline) {
+      setOnlineError(
+        settings.language === 'uz'
+          ? 'Oflayn rejimdasiz. Xona yaratish uchun internet kerak.'
+          : 'You are offline. Network is required to create a room.'
+      );
+      window.setTimeout(() => setOnlineError(null), 4000);
+      return;
+    }
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      setOnlineError(
+        settings.language === 'uz'
+          ? 'Serverga ulanilmoqda, 1-2 soniyadan keyin qayta bosing.'
+          : 'Connecting to server, please try again in a second.'
+      );
+      window.setTimeout(() => setOnlineError(null), 4000);
+      return;
+    }
     sendWs({
       type: 'create_room',
+      clientId,
       timeControlId,
       preferredColor: 'random',
       isPublic: false,
@@ -1587,17 +1628,47 @@ export default function App() {
     });
   };
 
-  const handleJoinFriendRoomCode = (code: string) => {
-    if (isOffline) return;
+  const handleJoinFriendRoomCode = (rawInput: string) => {
+    const raw = rawInput.trim();
+    const match = raw.match(/[?&]room=([a-zA-Z0-9_-]+)/i);
+    const code = (match?.[1] ?? raw).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    if (!code) {
+      setOnlineError(
+        settings.language === 'uz' ? 'Xona kodini kiriting.' : 'Enter a valid room code.'
+      );
+      window.setTimeout(() => setOnlineError(null), 4000);
+      return;
+    }
+    if (isOffline) {
+      setOnlineError(
+        settings.language === 'uz'
+          ? 'Oflayn rejimdasiz. Xonaga kirish uchun internet kerak.'
+          : 'You are offline. Network is required to join a room.'
+      );
+      window.setTimeout(() => setOnlineError(null), 4000);
+      return;
+    }
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+      pendingRoomJoinRef.current = code;
+      setOnlineError(
+        settings.language === 'uz'
+          ? `Serverga ulanilmoqda... "${code}" xonasiga avtomatik kiriladi.`
+          : `Connecting to server... joining room "${code}" automatically.`
+      );
+      window.setTimeout(() => setOnlineError(null), 4000);
+      return;
+    }
     sendWs({
       type: 'join_room',
-      code: code.trim().toUpperCase(),
+      clientId,
+      code,
       profile: onlineSelfProfile,
     });
   };
 
   const handleLeaveOnlineRoom = () => {
     if (!onlineRoom) return;
+    pendingRoomJoinRef.current = null;
     sendWs({ type: 'leave_room', code: onlineRoom.code });
     setOnlineRoom(null);
     prevOnlineMoveCountRef.current = 0;
@@ -1685,11 +1756,18 @@ export default function App() {
     }
   }, [puzzleStreak, unlockAchievement]);
 
-  const activePlayerColor: Color =
-    gameMode === 'online' && onlineRoom && onlineRoom.yourColor !== 'spectator'
-      ? onlineRoom.yourColor
-      : humanColor;
-  const isMyTurnNow = gameMode === 'local' ? true : activeTurn === activePlayerColor;
+  const activePlayerColor: Color | undefined =
+    gameMode === 'online'
+      ? onlineRoom && onlineRoom.yourColor !== 'spectator'
+        ? onlineRoom.yourColor
+        : undefined
+      : gameMode === 'bot'
+      ? humanColor
+      : undefined;
+  const isMyTurnNow =
+    gameMode === 'local'
+      ? true
+      : Boolean(activePlayerColor && activeTurn === activePlayerColor);
 
   const isSnowOn = settings.snowEnabled !== false;
 
@@ -1757,7 +1835,9 @@ export default function App() {
             setNeedsOnboarding(Boolean(needOnboard) && !offlineBotOnly);
             setHasEnteredPlatform(true);
             setActiveSection('play');
-            setInMatch(false);
+            if (!pendingRoomJoinRef.current && !onlineRoom) {
+              setInMatch(false);
+            }
             if (offlineBotOnly) {
               setGameMode('bot');
             }
@@ -2002,7 +2082,7 @@ export default function App() {
                         setPremove(pm);
                         if (pm) chessSound.playPremove();
                       }}
-                      onMove={executeMove}
+                      onMove={handlePlayerMove}
                     />
                     {floatingReaction && (
                       <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20">
@@ -2182,28 +2262,25 @@ export default function App() {
         onCreateOnlineRoom={(cfg) =>
           sendWs({
             type: 'create_room',
+            clientId,
             timeControlId: cfg.timeControlId,
             preferredColor: cfg.preferredColor,
             isPublic: cfg.isPublic,
             profile: onlineSelfProfile,
           })
         }
-        onJoinOnlineRoom={(code) =>
-          sendWs({
-            type: 'join_room',
-            code,
-            profile: onlineSelfProfile,
-          })
-        }
+        onJoinOnlineRoom={handleJoinFriendRoomCode}
         onFindOnlineMatch={(tc) =>
           sendWs({
             type: 'find_match',
+            clientId,
             timeControlId: tc,
             profile: onlineSelfProfile,
           })
         }
         onCancelMatchmaking={() => sendWs({ type: 'cancel_match' })}
         onQuickConnect={handleQuickConnect}
+        onlineError={onlineError}
       />
 
       <IncomingChallengeToast

@@ -198,6 +198,255 @@ export function PlayMenuHub({
         </div>
       )}
 
+      {/* Signature Big Green Play Button at the top */}
+      <button
+        type="button"
+        onClick={handlePrimaryPlayClick}
+        className="w-full py-3.5 rounded-2xl bg-[#81b64c] hover:bg-[#91c45c] active:scale-[0.99] text-white font-display text-lg font-extrabold tracking-wide shadow-[0_6px_0_#5b8831] transition-all cursor-pointer flex items-center justify-center gap-2"
+      >
+        <Swords className="w-5 h-5" />
+        <span>
+          {isOffline
+            ? isUz
+              ? 'Bot bilan o‘ynash'
+              : 'Play vs Bot'
+            : isUz
+            ? "O'ynash"
+            : 'Play'}
+        </span>
+      </button>
+
+      {/* Expandable Mode Picker if disconnected */}
+      {quickPlayOpen && (
+        <div className="rounded-2xl ios-glass p-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setQuickPlayOpen(false);
+              onOpenOnlineModal();
+            }}
+            className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[#81b64c]/18 hover:bg-[#81b64c]/28 border border-[#81b64c]/45 text-left cursor-pointer"
+          >
+            <div>
+              <div className="text-xs font-bold flex items-center gap-1.5">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    wsConnected ? 'bg-[#81b64c]' : 'bg-[#f59e0b]'
+                  }`}
+                />
+                <span>{isUz ? 'Onlayn (1v1)' : 'Online 1v1'}</span>
+              </div>
+              <div className="text-[11px] text-[#5e625d] dark:text-[#a8a7a3]">
+                {isUz ? 'Xona kodi yoki tezkor' : 'Room code or quick match'}
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-[#81b64c]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setQuickPlayOpen(false);
+              launchBotGame();
+            }}
+            className="flex items-center justify-between gap-2 p-3 rounded-xl ios-glass-subtle hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-2">
+              <Bot className="w-4 h-4 text-[#38bdf8] shrink-0" />
+              <div className="text-xs font-bold">
+                {isUz ? 'Robot bilan' : 'Play vs Bot'}
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setQuickPlayOpen(false);
+              onStartLocalMatch(defaultTimeControl);
+            }}
+            className="flex items-center justify-between gap-2 p-3 rounded-xl ios-glass-subtle hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#81b64c] shrink-0" />
+              <div className="text-xs font-bold">
+                {isUz ? '2 kishi (1 ekran)' : 'Pass & Play'}
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Compact 2-Column Split: Left = Robot (Bot), Right = Human (1v1 / Join Room) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* LEFT: Compact Robot / Bot Card */}
+        <section className="rounded-2xl ios-glass p-3 sm:p-3.5 flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[#38bdf8]/20 text-[#0284c7] dark:text-[#7dd3fc] flex items-center justify-center shrink-0">
+                <Bot className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-display text-sm font-bold truncate">
+                  {isUz ? 'Robot' : 'Vs Bot'}
+                </h2>
+                <p className="text-[11px] text-[#5e625d] dark:text-[#9cb1c7] truncate">
+                  {isUz ? 'Oflayn ham ishlaydi' : 'Online & offline'}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={launchBotGame}
+              className="px-3.5 py-2 min-h-[38px] rounded-xl bg-[#38bdf8]/22 hover:bg-[#38bdf8]/35 text-[#0369a1] dark:text-[#7dd3fc] border border-[#38bdf8]/35 text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            >
+              {isUz ? 'Boshlash' : 'Play Bot'}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg ios-glass-subtle">
+              {(
+                [
+                  { id: 'casual', uz: 'Oson', en: 'Easy' },
+                  { id: 'club', uz: "O'rta", en: 'Mid' },
+                  { id: 'master', uz: 'Qiyin', en: 'Hard' },
+                ] as const
+              ).map((lvl) => (
+                <button
+                  key={lvl.id}
+                  type="button"
+                  onClick={() => setBotLevel(lvl.id)}
+                  className={`py-1.5 px-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer truncate ${
+                    botLevel === lvl.id
+                      ? 'bg-[#81b64c]/30 text-[#161816] dark:text-white ring-1 ring-[#81b64c]/60'
+                      : 'text-[#5e625d] dark:text-[#9cb1c7]'
+                  }`}
+                >
+                  {isUz ? lvl.uz : lvl.en}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg ios-glass-subtle">
+              {(
+                [
+                  { id: 'w', uz: 'Oq', en: 'W' },
+                  { id: 'b', uz: 'Qora', en: 'B' },
+                  { id: 'random', uz: 'R', en: 'R' },
+                ] as const
+              ).map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setBotSide(s.id)}
+                  className={`py-1.5 px-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer truncate ${
+                    botSide === s.id
+                      ? 'bg-white/90 dark:bg-white/15 text-[#161816] dark:text-white shadow-xs'
+                      : 'text-[#5e625d] dark:text-[#9cb1c7]'
+                  }`}
+                >
+                  {isUz ? s.uz : s.en}
+                </button>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* RIGHT: Human 1v1 / Online Join Room Card */}
+        <section className="rounded-2xl ios-glass p-3 sm:p-3.5 flex flex-col justify-between gap-2.5 border border-[#81b64c]/30">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[#81b64c]/20 text-[#4b7820] dark:text-[#9fd764] flex items-center justify-center shrink-0">
+                <Users className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-display text-sm font-bold truncate flex items-center gap-1.5">
+                  <span>{isUz ? 'Odam bilan (1v1)' : 'Play Human (1v1)'}</span>
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      !isOffline && wsConnected ? 'bg-[#81b64c]' : 'bg-[#f59e0b]'
+                    }`}
+                    title={!isOffline && wsConnected ? 'Online' : 'Offline / Connecting'}
+                  />
+                </h2>
+                <p className="text-[11px] text-[#5e625d] dark:text-[#9cb1c7] truncate">
+                  {activeRoomCode
+                    ? `${isUz ? 'Xona' : 'Room'}: ${activeRoomCode}`
+                    : isUz
+                    ? 'Xona oching yoki kod bilan kiring'
+                    : 'Create room or join by code'}
+                </p>
+              </div>
+            </div>
+
+            {activeRoomCode ? (
+              <button
+                type="button"
+                onClick={handleCopyInvite}
+                className="inline-flex items-center gap-1 px-3 py-2 min-h-[38px] rounded-xl bg-[#81b64c] hover:bg-[#95c75f] text-[#141a0d] text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {copiedInvite ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                <span>{copiedInvite ? (isUz ? 'Olindi' : 'Copied') : activeRoomCode}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isOffline}
+                onClick={onCreateInviteRoom}
+                className="inline-flex items-center gap-1 px-3 py-2 min-h-[38px] rounded-xl bg-[#81b64c] hover:bg-[#95c75f] disabled:opacity-45 text-[#141a0d] text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>{isUz ? 'Xona' : 'Create'}</span>
+              </button>
+            )}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const raw = joinCode.trim();
+              if (!raw) return;
+              const match = raw.match(/[?&]room=([a-zA-Z0-9_-]+)/i);
+              const cleaned = (match?.[1] ?? raw).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+              if (cleaned) {
+                onJoinOnlineRoom(cleaned);
+                setJoinCode('');
+              }
+            }}
+            className="flex items-center gap-1.5"
+          >
+            <input
+              type="text"
+              value={joinCode}
+              onChange={(e) => setJoinCode(e.target.value)}
+              placeholder={isUz ? 'Xona kodi yoki havola' : 'Room code or link'}
+              maxLength={240}
+              className="flex-1 min-w-0 px-2.5 py-2 rounded-lg bg-black/[0.05] dark:bg-white/[0.08] border border-black/10 dark:border-white/10 text-xs font-mono-tabular uppercase outline-none focus:border-[#81b64c]"
+            />
+            <button
+              type="submit"
+              disabled={isOffline || !joinCode.trim()}
+              className="px-3 py-2 rounded-lg bg-black/80 dark:bg-white/15 hover:bg-black dark:hover:bg-white/25 disabled:opacity-40 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {isUz ? 'Kirish' : 'Join'}
+            </button>
+            <button
+              type="button"
+              disabled={isOffline}
+              onClick={onOpenOnlineModal}
+              className="px-2.5 py-2 rounded-lg ios-glass-subtle hover:bg-white/70 dark:hover:bg-white/15 disabled:opacity-40 text-[11px] font-bold cursor-pointer whitespace-nowrap shrink-0"
+              title={isUz ? 'Onlayn xonalar' : 'Online lobbies'}
+            >
+              {isUz ? '1v1' : 'Lobby'}
+            </button>
+          </form>
+        </section>
+      </div>
+
       {/* Featured Category Cards: 1-card swipe carousel on mobile, 3-column grid on desktop */}
       <div className="space-y-2">
         <div
@@ -326,97 +575,6 @@ export function PlayMenuHub({
           ))}
         </div>
       </div>
-
-      {/* Dedicated Play vs Bot Card (clearly visible on mobile & desktop) */}
-      <section className="rounded-2xl ios-glass p-3.5 sm:p-4 space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-[#38bdf8]/20 text-[#0284c7] dark:text-[#7dd3fc] flex items-center justify-center shrink-0">
-              <Bot className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-display text-sm sm:text-base font-bold truncate">
-                {isUz ? "Bot bilan o'ynash" : 'Play vs Bot'}
-              </h2>
-              <p className="text-[11px] sm:text-xs text-[#5e625d] dark:text-[#9cb1c7] truncate">
-                {isUz
-                  ? 'Oflayn ham ishlaydi · Daraja va rangni tanlang'
-                  : 'Works online & offline · Choose strength & side'}
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={launchBotGame}
-            className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#81b64c] hover:bg-[#95c75f] active:scale-[0.98] text-[#141a0d] text-xs font-extrabold shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Swords className="w-4 h-4" />
-            <span>{isUz ? 'Boshlash' : 'Play Now'}</span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-[1.35fr_1fr] gap-2.5">
-          {/* Difficulty picker */}
-          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl ios-glass-subtle">
-            {(
-              [
-                { id: 'casual', uz: 'Oson', en: 'Casual', elo: '850' },
-                { id: 'club', uz: "O'rta", en: 'Club', elo: '1450' },
-                { id: 'master', uz: 'Qiyin', en: 'Master', elo: '2140' },
-              ] as const
-            ).map((lvl) => (
-              <button
-                key={lvl.id}
-                type="button"
-                onClick={() => setBotLevel(lvl.id)}
-                className={`min-h-[44px] px-2 py-1.5 rounded-lg text-center transition-colors cursor-pointer ${
-                  botLevel === lvl.id
-                    ? 'bg-[#81b64c]/25 text-[#161816] dark:text-white font-bold ring-1 ring-[#81b64c]/65'
-                    : 'text-[#5e625d] dark:text-[#9cb1c7] hover:bg-white/40 dark:hover:bg-white/[0.08]'
-                }`}
-              >
-                <div className="text-xs leading-tight">{isUz ? lvl.uz : lvl.en}</div>
-                <div className="text-[10px] font-mono-tabular opacity-80">{lvl.elo}</div>
-              </button>
-            ))}
-          </div>
-
-          {/* Side picker */}
-          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl ios-glass-subtle">
-            {(
-              [
-                { id: 'w', uz: 'Oq', en: 'White' },
-                { id: 'b', uz: 'Qora', en: 'Black' },
-                { id: 'random', uz: 'Random', en: 'Random' },
-              ] as const
-            ).map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setBotSide(s.id)}
-                className={`min-h-[44px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                  botSide === s.id
-                    ? 'bg-white/90 dark:bg-white/15 text-[#161816] dark:text-white shadow-xs'
-                    : 'text-[#5e625d] dark:text-[#9cb1c7] hover:bg-white/40 dark:hover:bg-white/[0.08]'
-                }`}
-              >
-                {isUz ? s.uz : s.en}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Full-width mobile thumb-friendly CTA */}
-        <button
-          type="button"
-          onClick={launchBotGame}
-          className="sm:hidden w-full min-h-[48px] rounded-xl bg-[#81b64c] hover:bg-[#95c75f] active:scale-[0.98] text-[#141a0d] text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
-        >
-          <Swords className="w-4 h-4" />
-          <span>{isUz ? "Bot bilan o'ynash" : 'Play vs Bot'}</span>
-        </button>
-      </section>
 
       {/* Arena Tournaments & Match Archive Quick Row */}
       {(onOpenTournaments || onOpenHistory) && (
@@ -795,7 +953,10 @@ export function PlayMenuHub({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const clean = joinCode.trim().toUpperCase();
+                  const raw = joinCode.trim();
+                  if (!raw) return;
+                  const match = raw.match(/[?&]room=([a-zA-Z0-9_-]+)/i);
+                  const clean = (match?.[1] ?? raw).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
                   if (clean) {
                     onJoinOnlineRoom(clean);
                     setJoinCode('');
@@ -806,10 +967,10 @@ export function PlayMenuHub({
                 <input
                   type="text"
                   value={joinCode}
-                  onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                  placeholder={isUz ? 'Kod' : 'Room code'}
-                  maxLength={8}
-                  className="w-24 sm:w-28 px-2.5 py-2 rounded-xl bg-black/[0.05] dark:bg-white/[0.08] border border-black/10 dark:border-white/10 text-xs font-mono-tabular uppercase outline-none focus:border-[#81b64c]"
+                  onChange={(e) => setJoinCode(e.target.value)}
+                  placeholder={isUz ? 'Kod yoki link' : 'Code or link'}
+                  maxLength={240}
+                  className="w-28 sm:w-36 px-2.5 py-2 rounded-xl bg-black/[0.05] dark:bg-white/[0.08] border border-black/10 dark:border-white/10 text-xs font-mono-tabular uppercase outline-none focus:border-[#81b64c]"
                 />
                 <button
                   type="submit"
@@ -857,98 +1018,6 @@ export function PlayMenuHub({
           ))}
         </div>
       </section>
-
-      {/* Expandable Mode Picker above Primary Play CTA */}
-      {quickPlayOpen && (
-        <div className="rounded-2xl ios-glass p-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-          <button
-            type="button"
-            onClick={() => {
-              setQuickPlayOpen(false);
-              onOpenOnlineModal();
-            }}
-            className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-[#81b64c]/18 hover:bg-[#81b64c]/28 border border-[#81b64c]/45 text-left cursor-pointer"
-          >
-            <div>
-              <div className="text-sm font-bold flex items-center gap-1.5">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    wsConnected ? 'bg-[#81b64c]' : 'bg-[#f59e0b]'
-                  }`}
-                />
-                <span>{isUz ? 'Onlayn (2 kishi)' : 'Play Online 2P'}</span>
-              </div>
-              <div className="text-[11px] text-[#5e625d] dark:text-[#a8a7a3]">
-                {isUz ? 'Real raqib yoki xona kodi' : 'Live matchmaking or room link'}
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4 text-[#81b64c]" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setQuickPlayOpen(false);
-              onStartBotMatch({
-                difficulty: defaultDifficulty,
-                timeControlId: defaultTimeControl,
-                playerColor: 'w',
-              });
-            }}
-            className="flex items-center justify-between gap-3 p-3.5 rounded-xl ios-glass-subtle hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-left cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5">
-              <Bot className="w-5 h-5 text-[#81b64c] shrink-0" />
-              <div>
-                <div className="text-sm font-bold">
-                  {isUz ? 'Bot bilan o‘ynash' : 'Play vs Bot'}
-                </div>
-                <div className="text-[11px] text-[#5e625d] dark:text-[#a8a7a3]">
-                  {isUz ? 'Oflayn ham ishlaydi' : 'Available online & offline'}
-                </div>
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setQuickPlayOpen(false);
-              onStartLocalMatch(defaultTimeControl);
-            }}
-            className="flex items-center justify-between gap-3 p-3.5 rounded-xl ios-glass-subtle hover:bg-black/[0.05] dark:hover:bg-white/[0.08] text-left cursor-pointer"
-          >
-            <div className="flex items-center gap-2.5">
-              <Users className="w-5 h-5 text-[#81b64c] shrink-0" />
-              <div>
-                <div className="text-sm font-bold">
-                  {isUz ? 'Yonma-yon (2 kishi)' : 'Pass & Play'}
-                </div>
-                <div className="text-[11px] text-[#5e625d] dark:text-[#a8a7a3]">
-                  {isUz ? 'Bitta qurilmada o‘yin' : 'Two players, one board'}
-                </div>
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-      )}
-
-      {/* Signature Big Green Play Button (matching screenshot) */}
-      <button
-        type="button"
-        onClick={handlePrimaryPlayClick}
-        className="w-full py-3.5 rounded-2xl bg-[#81b64c] hover:bg-[#91c45c] active:scale-[0.99] text-white font-display text-lg font-extrabold tracking-wide shadow-[0_6px_0_#5b8831] transition-all cursor-pointer"
-      >
-        {isOffline
-          ? isUz
-            ? 'Bot bilan o‘ynash'
-            : 'Play vs Bot'
-          : isUz
-          ? "O'ynash"
-          : 'Play'}
-      </button>
     </div>
   );
 }

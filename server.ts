@@ -1720,7 +1720,7 @@ async function startServer() {
   wss.on('connection', (ws) => {
     const session: ClientSession = {
       ws,
-      clientId: '',
+      clientId: `cli_${crypto.randomBytes(6).toString('hex')}`,
       uid: null,
       profile: null,
       roomCode: null,
@@ -2201,20 +2201,39 @@ async function startServer() {
 
       if (type === 'join_room') {
         removeFromQueue(ws);
-        const code = String(data.code ?? '')
-          .trim()
-          .toUpperCase();
+        const rawCode = String(data.code ?? '').trim();
+        let extracted = rawCode;
+        const urlMatch = rawCode.match(/[?&]room=([a-zA-Z0-9_-]+)/i);
+        if (urlMatch?.[1]) {
+          extracted = urlMatch[1];
+        }
+        const code = extracted.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
         const profile = data.profile as Omit<PlayerSeat, 'clientId' | 'connected'>;
+        if (!code) {
+          sendJson(ws, { type: 'error', message: 'Xona kodini kiriting.' });
+          return;
+        }
         const room = rooms.get(code);
 
         if (!room) {
-          sendJson(ws, { type: 'error', message: `Room "${code}" not found.` });
+          sendJson(ws, { type: 'error', message: `Xona "${code}" topilmadi.` });
           return;
         }
 
-        leaveCurrentRoom(session);
+        if (session.roomCode && session.roomCode !== room.code) {
+          leaveCurrentRoom(session);
+        }
 
-        // Reconnect check
+        for (const [chId, ch] of pendingChallenges.entries()) {
+          if (ch.roomCode === room.code) {
+            pendingChallenges.delete(chId);
+            for (const tSess of findSessionsByUid(ch.targetUid)) {
+              sendJson(tSess.ws, { type: 'challenge_cancelled', challengeId: chId });
+            }
+          }
+        }
+
+        // Reconnect check or fill empty seat
         if (room.white?.clientId === session.clientId) {
           room.white.connected = true;
         } else if (room.black?.clientId === session.clientId) {

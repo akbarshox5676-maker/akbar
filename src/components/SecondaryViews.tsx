@@ -1277,7 +1277,10 @@ export function SocialView({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              const clean = joinCode.trim().toUpperCase();
+              const raw = joinCode.trim();
+              if (!raw) return;
+              const match = raw.match(/[?&]room=([a-zA-Z0-9_-]+)/i);
+              const clean = (match?.[1] ?? raw).replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
               if (clean) {
                 onJoinInviteCode(clean);
                 setJoinCode('');
@@ -1288,9 +1291,9 @@ export function SocialView({
             <input
               type="text"
               value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-              placeholder={isUz ? 'Do‘stingiz bergan xona kodi (masalan: ABC123)' : 'Enter friend room code (e.g. ABC123)'}
-              maxLength={8}
+              onChange={(e) => setJoinCode(e.target.value)}
+              placeholder={isUz ? 'Xona kodi yoki taklif havolasi' : 'Enter room code or invite link'}
+              maxLength={240}
               className="flex-1 px-3.5 py-2 rounded-xl ios-glass-subtle text-xs font-mono-tabular uppercase tracking-wider outline-none focus:border-[#81b64c]"
             />
             <button
