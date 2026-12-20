@@ -435,9 +435,24 @@ export function MatchSidebar({
           <div ref={chatEndRef} />
         </div>
 
+        <div className="px-3 pt-1.5 flex items-center justify-between gap-1 border-t border-black/[0.06] dark:border-white/[0.07]">
+          {['❄️', '👏', '🔥', '👑', '🤔', '⚡', '🤝', 'GG!'].map((sticker) => (
+            <button
+              key={sticker}
+              type="button"
+              onClick={() => onSendChat(sticker)}
+              className="flex-1 py-1 rounded-lg hover:bg-black/[0.07] dark:hover:bg-white/[0.1] text-xs font-bold transition-transform active:scale-90 cursor-pointer"
+              title={`Send ${sticker}`}
+              aria-label={`Send reaction ${sticker}`}
+            >
+              {sticker}
+            </button>
+          ))}
+        </div>
+
         <form
           onSubmit={handleChatSubmit}
-          className="px-3 py-2 border-t border-black/[0.06] dark:border-white/[0.07] flex items-center gap-2"
+          className="px-3 py-2 flex items-center gap-2"
         >
           <input
             type="text"

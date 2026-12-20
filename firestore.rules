@@ -186,6 +186,55 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidSavedGame(data, userId, gameId) {
+      return data.keys().hasAll([
+          'id',
+          'userId',
+          'opponentName',
+          'opponentRating',
+          'playerColor',
+          'result',
+          'reason',
+          'opening',
+          'timeControlId',
+          'mode',
+          'moveCount',
+          'eloDelta',
+          'pgn',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'userId',
+          'opponentName',
+          'opponentRating',
+          'playerColor',
+          'result',
+          'reason',
+          'opening',
+          'timeControlId',
+          'mode',
+          'moveCount',
+          'eloDelta',
+          'pgn',
+          'createdAt'
+        ])
+        && data.id is string && data.id == gameId && isValidId(data.id)
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.opponentName is string && data.opponentName.size() >= 1 && data.opponentName.size() <= 60
+        && data.opponentRating is int && data.opponentRating >= 100 && data.opponentRating <= 3500
+        && data.playerColor is string && data.playerColor in ['w', 'b']
+        && data.result is string && data.result in ['win', 'loss', 'draw']
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 32
+        && data.opening is string && data.opening.size() >= 1 && data.opening.size() <= 80
+        && data.timeControlId is string && data.timeControlId in ['rapid_10', 'blitz_3', 'blitz_5', 'bullet_1']
+        && data.mode is string && data.mode in ['bot', 'local', 'online']
+        && data.moveCount is int && data.moveCount >= 0 && data.moveCount <= 1000
+        && data.eloDelta is int && data.eloDelta >= -200 && data.eloDelta <= 200
+        && data.pgn is string && data.pgn.size() <= 4000
+        && data.createdAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -242,10 +291,23 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
         allow delete: if false;
       }
+
+      match /games/{gameId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(gameId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(gameId)
+          && isValidSavedGame(incoming(), userId, gameId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(gameId);
+      }
     }
 
     match /leaderboard/{userId} {
-      allow get: if isSignedIn() && isValidId(userId) && existing().isPublic == true;
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || (resource != null && existing().isPublic == true));
       allow list: if isSignedIn() && resource.data.isPublic == true;
       allow create: if isVerifiedUser()
         && isOwner(userId)
@@ -278,6 +340,7 @@ service cloud.firestore {
     match /messages/{messageId} {
       allow get: if isSignedIn()
         && isValidId(messageId)
+        && resource != null
         && (existing().senderId == request.auth.uid
           || existing().recipientId == request.auth.uid
           || existing().recipientId == 'club');

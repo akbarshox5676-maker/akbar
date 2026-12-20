@@ -5,6 +5,7 @@ import {
   OAuthProvider,
   createUserWithEmailAndPassword,
   getAuth,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
@@ -12,6 +13,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
@@ -29,6 +31,8 @@ import type {
   DirectMessageItem,
   LeaderboardEntry,
   PlayerProfile,
+  RegisteredPlayerItem,
+  SavedGameRecord,
 } from './types/chess';
 
 const app = initializeApp(firebaseConfig);
@@ -264,29 +268,48 @@ export async function syncLeaderboardProfile(profile: PlayerProfile): Promise<vo
   const rapid = Math.min(3500, Math.max(100, Math.round(profile.rating || 1500)));
   const blitz = Math.min(3500, Math.max(100, rapid - 120));
   const bullet = Math.min(3500, Math.max(100, rapid - 210));
-  const cleanName = (profile.nickname || profile.name || 'Player').slice(0, 60);
+  const cleanName = (profile.nickname || profile.name || 'Player').trim().slice(0, 60) || 'Player';
+  const rawCountry = (profile.country || 'UZ').trim().slice(0, 4);
+  const cleanCountry = rawCountry.length >= 2 ? rawCountry : 'UZ';
+  const rawCountryName = (profile.countryName || 'Uzbekistan').trim().slice(0, 60);
+  const cleanCountryName = rawCountryName.length >= 2 ? rawCountryName : 'Uzbekistan';
+  const cleanAvatarUrl = (
+    profile.avatarUrl || '/src/assets/images/avatar_challenger_1796818611891.jpg'
+  ).slice(0, 500);
   const lbRef = doc(db, 'leaderboard', user.uid);
+  const lbPath = `leaderboard/${user.uid}`;
+
+  let existingSnap;
+  try {
+    existingSnap = await getDoc(lbRef);
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('permission')) {
+      handleFirestoreError(err, OperationType.GET, lbPath);
+    }
+    return;
+  }
+
+  const existingData = existingSnap.exists() ? existingSnap.data() : null;
+  const rawWins = existingData && typeof existingData.wins === 'number' ? existingData.wins : 12;
+  const cleanWins = Math.min(100000, Math.max(0, Math.round(rawWins)));
+
+  const basePayload = {
+    uid: user.uid,
+    name: cleanName,
+    rating: rapid,
+    blitzRating: blitz,
+    bulletRating: bullet,
+    wins: cleanWins,
+    country: cleanCountry,
+    countryName: cleanCountryName,
+    avatarUrl: cleanAvatarUrl,
+    isPremium: Boolean(profile.isPremium),
+    isPublic: true,
+    updatedAt: serverTimestamp(),
+  };
 
   try {
-    const existing = await getDoc(lbRef);
-    const basePayload = {
-      uid: user.uid,
-      name: cleanName,
-      rating: rapid,
-      blitzRating: blitz,
-      bulletRating: bullet,
-      wins: existing.exists() && typeof existing.data().wins === 'number' ? existing.data().wins : 12,
-      country: profile.country || 'UZ',
-      countryName: (profile.countryName || 'Uzbekistan').slice(0, 60),
-      avatarUrl: (
-        profile.avatarUrl || '/src/assets/images/avatar_challenger_1796818611891.jpg'
-      ).slice(0, 500),
-      isPremium: Boolean(profile.isPremium),
-      isPublic: true,
-      updatedAt: serverTimestamp(),
-    };
-
-    if (existing.exists()) {
+    if (existingSnap.exists()) {
       await setDoc(lbRef, basePayload, { merge: true });
     } else {
       await setDoc(lbRef, {
@@ -296,8 +319,72 @@ export async function syncLeaderboardProfile(profile: PlayerProfile): Promise<vo
     }
   } catch (err) {
     if (err instanceof Error && err.message.includes('permission')) {
-      handleFirestoreError(err, OperationType.WRITE, `leaderboard/${user.uid}`);
+      handleFirestoreError(
+        err,
+        existingSnap.exists() ? OperationType.UPDATE : OperationType.CREATE,
+        lbPath
+      );
     }
+  }
+}
+
+export async function registerPlayerOnServer(profile: PlayerProfile): Promise<void> {
+  if (!profile.uid) return;
+  try {
+    await fetch('/api/players/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        uid: profile.uid,
+        name: profile.nickname || profile.name || 'Player',
+        title: profile.title,
+        rating: profile.rating || 1500,
+        country: profile.country || 'UZ',
+        countryName: profile.countryName || 'Uzbekistan',
+        avatarUrl:
+          profile.avatarUrl || '/src/assets/images/avatar_challenger_1796818611891.jpg',
+        isPremium: Boolean(profile.isPremium),
+        provider: profile.provider || 'google',
+      }),
+    });
+  } catch {
+    // Offline or server temporarily unreachable
+  }
+}
+
+export async function fetchRegisteredPlayers(): Promise<RegisteredPlayerItem[]> {
+  if (!auth.currentUser) return [];
+  try {
+    const q = query(
+      collection(db, 'leaderboard'),
+      where('isPublic', '==', true),
+      orderBy('rating', 'desc'),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      const updatedMs =
+        data.updatedAt && typeof data.updatedAt.toMillis === 'function'
+          ? data.updatedAt.toMillis()
+          : Date.now();
+      return {
+        uid: String(data.uid || d.id),
+        name: String(data.name || 'Player'),
+        rating: Number(data.rating) || 1500,
+        country: (data.country as RegisteredPlayerItem['country']) || 'UZ',
+        countryName: String(data.countryName || 'Uzbekistan'),
+        avatarUrl: String(
+          data.avatarUrl || '/src/assets/images/avatar_challenger_1796818611891.jpg'
+        ),
+        isPremium: Boolean(data.isPremium),
+        status: 'offline',
+        lastSeenAt: updatedMs,
+        isRegistered: true,
+      };
+    });
+  } catch {
+    return [];
   }
 }
 
@@ -433,10 +520,145 @@ export async function sendFirestoreMessage(params: {
   }
 }
 
+export async function savePlayerRating(rating: number): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const cleanRating = Math.min(3500, Math.max(100, Math.round(rating)));
+  const profilePath = `users/${user.uid}`;
+  try {
+    await setDoc(
+      doc(db, 'users', user.uid),
+      {
+        rating: cleanRating,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('permission')) {
+      handleFirestoreError(err, OperationType.UPDATE, profilePath);
+    }
+  }
+}
+
+export async function saveSavedGame(game: Omit<SavedGameRecord, 'userId' | 'createdAt'>): Promise<SavedGameRecord | null> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return null;
+
+  const cleanId = game.id.replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 80) || `g_${Date.now()}`;
+  const path = `users/${user.uid}/games/${cleanId}`;
+  const cleanOpponent = (game.opponentName.trim() || 'Opponent').slice(0, 60);
+  const cleanOppRating = Math.min(3500, Math.max(100, Math.round(game.opponentRating || 1200)));
+  const cleanReason = (game.reason.trim() || 'checkmate').slice(0, 32);
+  const cleanOpening = (game.opening.trim() || 'Standard Opening').slice(0, 80);
+  const cleanMoveCount = Math.min(1000, Math.max(0, Math.round(game.moveCount || 0)));
+  const cleanEloDelta = Math.min(200, Math.max(-200, Math.round(game.eloDelta || 0)));
+  const cleanPgn = (game.pgn || '').slice(0, 4000);
+
+  try {
+    await setDoc(doc(db, 'users', user.uid, 'games', cleanId), {
+      id: cleanId,
+      userId: user.uid,
+      opponentName: cleanOpponent,
+      opponentRating: cleanOppRating,
+      playerColor: game.playerColor === 'b' ? 'b' : 'w',
+      result: game.result === 'win' || game.result === 'loss' ? game.result : 'draw',
+      reason: cleanReason,
+      opening: cleanOpening,
+      timeControlId: game.timeControlId,
+      mode: game.mode,
+      moveCount: cleanMoveCount,
+      eloDelta: cleanEloDelta,
+      pgn: cleanPgn,
+      createdAt: serverTimestamp(),
+    });
+    return {
+      ...game,
+      id: cleanId,
+      userId: user.uid,
+      opponentName: cleanOpponent,
+      opponentRating: cleanOppRating,
+      reason: cleanReason,
+      opening: cleanOpening,
+      moveCount: cleanMoveCount,
+      eloDelta: cleanEloDelta,
+      pgn: cleanPgn,
+      createdAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('permission')) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+    return null;
+  }
+}
+
+export async function fetchSavedGames(): Promise<SavedGameRecord[]> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return [];
+  const colPath = `users/${user.uid}/games`;
+  try {
+    const q = query(
+      collection(db, 'users', user.uid, 'games'),
+      where('userId', '==', user.uid),
+      orderBy('createdAt', 'desc'),
+      limit(30)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      const ts =
+        data.createdAt && typeof data.createdAt.toDate === 'function'
+          ? data.createdAt.toDate().toISOString()
+          : new Date().toISOString();
+      return {
+        id: String(data.id || d.id),
+        userId: String(data.userId || user.uid),
+        opponentName: String(data.opponentName || 'Opponent'),
+        opponentRating: Number(data.opponentRating) || 1200,
+        playerColor: data.playerColor === 'b' ? 'b' : 'w',
+        result:
+          data.result === 'win' || data.result === 'loss' || data.result === 'draw'
+            ? data.result
+            : 'draw',
+        reason: String(data.reason || 'finished'),
+        opening: String(data.opening || 'Standard Opening'),
+        timeControlId: (data.timeControlId as SavedGameRecord['timeControlId']) || 'rapid_10',
+        mode: (data.mode as SavedGameRecord['mode']) || 'bot',
+        moveCount: Number(data.moveCount) || 0,
+        eloDelta: Number(data.eloDelta) || 0,
+        pgn: String(data.pgn || ''),
+        createdAt: ts,
+      };
+    });
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('permission')) {
+      handleFirestoreError(err, OperationType.LIST, colPath);
+    }
+    return [];
+  }
+}
+
+export async function deleteSavedGame(gameId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return;
+  const cleanId = gameId.replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 80);
+  if (!cleanId) return;
+  const path = `users/${user.uid}/games/${cleanId}`;
+  try {
+    await deleteDoc(doc(db, 'users', user.uid, 'games', cleanId));
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('permission')) {
+      handleFirestoreError(err, OperationType.DELETE, path);
+    }
+  }
+}
+
 export {
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendEmailVerification,
   updateProfile,
   signOut,
 };

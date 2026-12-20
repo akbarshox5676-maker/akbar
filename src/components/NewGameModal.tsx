@@ -1,15 +1,17 @@
 import { useState } from 'react';
-import { Globe, Loader2, Users, X } from 'lucide-react';
+import { Bot, Globe, Loader2, Users, X } from 'lucide-react';
 import {
   TIME_CONTROLS,
   type BotDifficulty,
   type GameMode,
+  type Language,
   type PublicLobbyItem,
   type TimeControlId,
 } from '../types/chess';
 
 interface NewGameModalProps {
   isOpen: boolean;
+  language?: Language;
   currentTimeControl: TimeControlId;
   currentMode: GameMode;
   currentDifficulty: BotDifficulty;
@@ -31,10 +33,12 @@ interface NewGameModalProps {
   onJoinOnlineRoom: (code: string) => void;
   onFindOnlineMatch: (timeControlId: TimeControlId) => void;
   onCancelMatchmaking: () => void;
+  onQuickConnect?: (tc: TimeControlId) => void;
 }
 
 export function NewGameModal({
   isOpen,
+  language = 'uz',
   currentTimeControl,
   currentMode,
   currentDifficulty,
@@ -47,7 +51,9 @@ export function NewGameModal({
   onJoinOnlineRoom,
   onFindOnlineMatch,
   onCancelMatchmaking,
+  onQuickConnect,
 }: NewGameModalProps) {
+  const isUz = language === 'uz';
   const [timeControlId, setTimeControlId] = useState<TimeControlId>(currentTimeControl);
   const [mode, setMode] = useState<GameMode>(currentMode);
   const [difficulty, setDifficulty] = useState<BotDifficulty>(currentDifficulty);
@@ -70,67 +76,73 @@ export function NewGameModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg ios-glass rounded-3xl overflow-hidden text-[#161816] dark:text-[#f2f4f0] max-h-[92vh] flex flex-col"
+        className="w-full max-w-lg ios-glass rounded-t-3xl sm:rounded-3xl overflow-hidden text-[#161816] dark:text-[#f2f4f0] max-h-[90vh] flex flex-col pb-safe"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="new-game-title"
       >
-        <div className="px-5 py-4 border-b border-black/[0.07] dark:border-white/[0.08] flex items-center justify-between shrink-0">
+        {/* Mobile grab handle */}
+        <div className="sm:hidden pt-2.5 flex justify-center shrink-0" aria-hidden="true">
+          <div className="w-10 h-1 rounded-full bg-black/20 dark:bg-white/25" />
+        </div>
+
+        <div className="px-5 py-3.5 sm:py-4 border-b border-black/[0.07] dark:border-white/[0.08] flex items-center justify-between shrink-0">
           <h2 id="new-game-title" className="text-lg font-semibold">
-            Play Chess
+            {isUz ? "Shaxmat o'ynash" : 'Play Chess'}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl text-[#5e625d] dark:text-[#949a93] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
+            className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#5e625d] dark:text-[#949a93] hover:bg-black/[0.06] dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-5 overflow-y-auto chess-scroll">
+        <div className="p-4 sm:p-5 space-y-5 overflow-y-auto chess-scroll">
           {/* Mode Tabs */}
           <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl ios-glass-subtle">
             <button
               type="button"
               onClick={() => setMode('online')}
-              className={`py-2 px-2 text-xs font-semibold rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`min-h-[44px] py-2 px-1.5 text-xs font-semibold rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
                 mode === 'online'
                   ? 'bg-white dark:bg-white/15 text-[#161816] dark:text-white shadow-xs'
                   : 'text-[#5e625d] dark:text-[#9ea49e]'
               }`}
             >
-              <Globe className="w-3.5 h-3.5 text-[#548329] dark:text-[#81b64c]" />
-              <span>Online (2P)</span>
+              <Globe className="w-3.5 h-3.5 text-[#548329] dark:text-[#81b64c] shrink-0" />
+              <span>{isUz ? 'Onlayn' : 'Online'}</span>
             </button>
             <button
               type="button"
               onClick={() => setMode('bot')}
-              className={`py-2 px-2 text-xs font-semibold rounded-xl transition-colors cursor-pointer ${
+              className={`min-h-[44px] py-2 px-1.5 text-xs font-semibold rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
                 mode === 'bot'
                   ? 'bg-white dark:bg-white/15 text-[#161816] dark:text-white shadow-xs'
                   : 'text-[#5e625d] dark:text-[#9ea49e]'
               }`}
             >
-              Vs Engine
+              <Bot className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+              <span>{isUz ? 'Bot bilan' : 'Vs Bot'}</span>
             </button>
             <button
               type="button"
               onClick={() => setMode('local')}
-              className={`py-2 px-2 text-xs font-semibold rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`min-h-[44px] py-2 px-1.5 text-xs font-semibold rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1 whitespace-nowrap ${
                 mode === 'local'
                   ? 'bg-white dark:bg-white/15 text-[#161816] dark:text-white shadow-xs'
                   : 'text-[#5e625d] dark:text-[#9ea49e]'
               }`}
             >
-              <Users className="w-3.5 h-3.5" />
-              <span>Pass &amp; Play</span>
+              <Users className="w-3.5 h-3.5 shrink-0" />
+              <span>{isUz ? '2 kishi' : 'Pass & Play'}</span>
             </button>
           </div>
 
@@ -194,10 +206,12 @@ export function NewGameModal({
                 <button
                   type="button"
                   disabled={!wsConnected}
-                  onClick={() => onFindOnlineMatch(timeControlId)}
+                  onClick={() =>
+                    onQuickConnect ? onQuickConnect(timeControlId) : onFindOnlineMatch(timeControlId)
+                  }
                   className="w-full py-2.5 rounded-xl bg-[#81b64c] hover:bg-[#95c75f] text-[#141a0d] text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
                 >
-                  Find Online Opponent ({TIME_CONTROLS.find((t) => t.id === timeControlId)?.label})
+                  {isUz ? "O'ynash" : 'Play Online'} ({TIME_CONTROLS.find((t) => t.id === timeControlId)?.label})
                 </button>
               )}
 

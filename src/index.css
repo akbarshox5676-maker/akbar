@@ -13,7 +13,13 @@
     background-color: #e6eae5;
     color: #161816;
     overflow-x: hidden;
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
     transition: background-color 180ms ease, color 180ms ease;
+  }
+
+  button, a {
+    touch-action: manipulation;
   }
 
   .dark body {
@@ -31,97 +37,200 @@
   }
 }
 
-/* iOS 26 Liquid Glass Atmospheric Backdrop + Multi-Theme Support */
+/* iOS 26 Winter Frosted Liquid Glass Atmospheric Backdrop + Multi-Theme Support */
 .ios-backdrop {
-  background-color: #e7ece7;
+  background-color: #dfeaf4;
   background-image:
-    radial-gradient(62% 55% at 14% 12%, rgba(129, 182, 76, 0.22) 0%, transparent 65%),
-    radial-gradient(50% 48% at 88% 18%, rgba(93, 132, 163, 0.18) 0%, transparent 65%),
-    radial-gradient(55% 50% at 72% 88%, rgba(181, 136, 99, 0.14) 0%, transparent 65%);
+    radial-gradient(65% 48% at 15% 4%, rgba(186, 230, 253, 0.55) 0%, transparent 65%),
+    radial-gradient(50% 44% at 85% 10%, rgba(125, 211, 252, 0.28) 0%, transparent 62%),
+    radial-gradient(55% 46% at 50% 96%, rgba(129, 182, 76, 0.14) 0%, transparent 65%);
 }
 
 .dark .ios-backdrop {
-  background-color: #0d100f;
+  background-color: #09111b;
   background-image:
-    radial-gradient(60% 52% at 15% 10%, rgba(118, 150, 86, 0.20) 0%, transparent 65%),
-    radial-gradient(48% 48% at 88% 15%, rgba(56, 102, 138, 0.17) 0%, transparent 65%),
-    radial-gradient(55% 52% at 62% 92%, rgba(92, 128, 72, 0.13) 0%, transparent 68%);
+    radial-gradient(65% 46% at 16% 2%, rgba(56, 189, 248, 0.22) 0%, transparent 62%),
+    radial-gradient(52% 44% at 86% 12%, rgba(129, 182, 76, 0.14) 0%, transparent 64%),
+    radial-gradient(58% 50% at 52% 96%, rgba(14, 116, 144, 0.18) 0%, transparent 68%);
+}
+
+.app-shell-canvas {
+  background-color: #e4eef6;
+  background-image:
+    radial-gradient(75% 42% at 50% -6%, rgba(255, 255, 255, 0.92) 0%, rgba(186, 230, 253, 0.34) 45%, transparent 74%),
+    radial-gradient(45% 40% at 10% 24%, rgba(129, 182, 76, 0.12) 0%, transparent 62%),
+    radial-gradient(48% 42% at 92% 72%, rgba(125, 211, 252, 0.22) 0%, transparent 65%);
+}
+
+.dark .app-shell-canvas {
+  background-color: #09111c;
+  background-image:
+    radial-gradient(80% 42% at 50% -8%, rgba(186, 230, 253, 0.20) 0%, rgba(56, 189, 248, 0.08) 42%, transparent 74%),
+    radial-gradient(46% 42% at 12% 20%, rgba(129, 182, 76, 0.13) 0%, transparent 65%),
+    radial-gradient(52% 46% at 88% 82%, rgba(30, 64, 115, 0.28) 0%, transparent 68%);
+}
+
+.winter-frost-bar {
+  background: linear-gradient(180deg, rgba(248, 252, 255, 0.92) 0%, rgba(232, 243, 252, 0.84) 100%);
+  box-shadow: 0 4px 20px rgba(15, 38, 66, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.dark .winter-frost-bar {
+  background: linear-gradient(180deg, rgba(24, 39, 58, 0.90) 0%, rgba(13, 23, 36, 0.86) 100%);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(224, 242, 254, 0.22);
+}
+
+.winter-snow-crest {
+  height: 2px;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(224, 242, 254, 0.65) 18%,
+    rgba(255, 255, 255, 0.92) 50%,
+    rgba(224, 242, 254, 0.65) 82%,
+    transparent 100%
+  );
 }
 
 html[data-app-theme='midnight'] body {
-  background-color: #e5ecf4;
+  background-color: #e2ebf5;
 }
 html.dark[data-app-theme='midnight'] body {
-  background-color: #0a101d;
+  background-color: #070d19;
 }
 html.dark[data-app-theme='midnight'] .app-shell-canvas {
-  background: radial-gradient(70% 55% at 15% 5%, rgba(56, 189, 248, 0.14) 0%, transparent 65%), #0c1322;
+  background-color: #070f1d;
+  background-image:
+    radial-gradient(75% 48% at 50% -6%, rgba(125, 211, 252, 0.22) 0%, transparent 65%),
+    radial-gradient(50% 45% at 15% 20%, rgba(56, 189, 248, 0.14) 0%, transparent 65%);
 }
 html[data-app-theme='midnight'] .app-shell-canvas {
-  background: radial-gradient(70% 55% at 15% 5%, rgba(56, 189, 248, 0.15) 0%, transparent 65%), #e7eef7;
+  background-color: #e2ebf7;
+  background-image:
+    radial-gradient(75% 45% at 50% -6%, rgba(255, 255, 255, 0.9) 0%, rgba(125, 211, 252, 0.28) 55%, transparent 72%);
 }
 
 html[data-app-theme='royal_gold'] body {
-  background-color: #f3ede1;
+  background-color: #f1ede6;
 }
 html.dark[data-app-theme='royal_gold'] body {
-  background-color: #14110c;
+  background-color: #13110e;
 }
 html.dark[data-app-theme='royal_gold'] .app-shell-canvas {
-  background: radial-gradient(65% 50% at 82% 8%, rgba(212, 168, 79, 0.16) 0%, transparent 62%), #17130e;
+  background-color: #14120f;
+  background-image:
+    radial-gradient(75% 42% at 50% -6%, rgba(224, 242, 254, 0.15) 0%, transparent 65%),
+    radial-gradient(60% 48% at 84% 12%, rgba(212, 168, 79, 0.16) 0%, transparent 62%);
 }
 html[data-app-theme='royal_gold'] .app-shell-canvas {
-  background: radial-gradient(65% 50% at 82% 8%, rgba(212, 168, 79, 0.18) 0%, transparent 62%), #f3eee3;
+  background-color: #f2eee6;
+  background-image:
+    radial-gradient(75% 42% at 50% -6%, rgba(255, 255, 255, 0.85) 0%, rgba(212, 168, 79, 0.18) 55%, transparent 72%);
 }
 
 html[data-app-theme='crimson'] body {
-  background-color: #f2eaea;
+  background-color: #efe9ec;
 }
 html.dark[data-app-theme='crimson'] body {
-  background-color: #150e10;
+  background-color: #140d12;
 }
 html.dark[data-app-theme='crimson'] .app-shell-canvas {
-  background: radial-gradient(65% 50% at 18% 10%, rgba(225, 77, 88, 0.16) 0%, transparent 62%), #191114;
+  background-color: #160f14;
+  background-image:
+    radial-gradient(75% 42% at 50% -6%, rgba(224, 242, 254, 0.16) 0%, transparent 65%),
+    radial-gradient(60% 48% at 18% 12%, rgba(225, 77, 88, 0.16) 0%, transparent 62%);
 }
 html[data-app-theme='crimson'] .app-shell-canvas {
-  background: radial-gradient(65% 50% at 18% 10%, rgba(225, 77, 88, 0.14) 0%, transparent 62%), #f3eded;
+  background-color: #f0eaed;
+  background-image:
+    radial-gradient(75% 42% at 50% -6%, rgba(255, 255, 255, 0.85) 0%, rgba(225, 77, 88, 0.14) 55%, transparent 72%);
 }
 
-/* iOS 26 Frosted Liquid Glass Panes */
+/* iOS 26 Winter Frosted Liquid Glass Panes with Real Crystalline Ice Borders */
 .ios-glass {
-  background: rgba(255, 255, 255, 0.62);
-  backdrop-filter: blur(28px) saturate(165%);
-  -webkit-backdrop-filter: blur(28px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  position: relative;
+  background: rgba(246, 251, 255, 0.74);
+  backdrop-filter: blur(28px) saturate(175%);
+  -webkit-backdrop-filter: blur(28px) saturate(175%);
+  border: 2px solid rgba(255, 255, 255, 0.92);
   box-shadow:
-    0 10px 32px rgba(16, 24, 20, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    0 0 0 1px rgba(125, 211, 252, 0.62),
+    0 10px 28px rgba(14, 52, 92, 0.14),
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    inset 0 -2px 0 rgba(125, 211, 252, 0.55),
+    inset 0 0 16px rgba(186, 230, 253, 0.42);
 }
 
 .dark .ios-glass {
-  background: rgba(28, 32, 30, 0.56);
-  backdrop-filter: blur(30px) saturate(170%);
-  -webkit-backdrop-filter: blur(30px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(14, 27, 43, 0.66);
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  border: 2px solid rgba(224, 242, 254, 0.56);
   box-shadow:
-    0 18px 42px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    0 0 0 1px rgba(56, 189, 248, 0.34),
+    0 18px 42px rgba(0, 0, 0, 0.56),
+    0 0 18px rgba(125, 211, 252, 0.18),
+    inset 0 2px 0 rgba(255, 255, 255, 0.68),
+    inset 0 -2px 0 rgba(56, 189, 248, 0.32),
+    inset 0 0 18px rgba(186, 230, 253, 0.18);
 }
 
 .ios-glass-subtle {
-  background: rgba(255, 255, 255, 0.42);
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
-  border: 1px solid rgba(255, 255, 255, 0.55);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  background: rgba(244, 249, 255, 0.56);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1.5px solid rgba(186, 230, 253, 0.85);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(125, 211, 252, 0.38),
+    inset 0 0 10px rgba(186, 230, 253, 0.25);
 }
 
 .dark .ios-glass-subtle {
-  background: rgba(255, 255, 255, 0.055);
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  background: rgba(186, 230, 253, 0.08);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1.5px solid rgba(186, 230, 253, 0.34);
+  box-shadow:
+    inset 0 1.5px 0 rgba(224, 242, 254, 0.38),
+    inset 0 -1px 0 rgba(56, 189, 248, 0.20),
+    inset 0 0 10px rgba(186, 230, 253, 0.12);
+}
+
+/* Heavy edge-only frozen crystal ice rim (clear center, chunky glacial perimeter) */
+.ice-rim {
+  border: 3px solid rgba(240, 249, 255, 0.92);
+  box-shadow:
+    0 0 0 1.5px rgba(56, 189, 248, 0.72),
+    0 0 0 4px rgba(186, 230, 253, 0.26),
+    0 0 28px rgba(125, 211, 252, 0.44),
+    inset 0 0 0 1.5px rgba(14, 116, 144, 0.38),
+    inset 0 0 20px rgba(224, 242, 254, 0.52),
+    inset 0 3px 0 rgba(255, 255, 255, 1),
+    0 20px 48px rgba(0, 0, 0, 0.58);
+}
+
+/* Thick crystalline ice rim for featured cards and modal panels */
+.ice-frame-edge {
+  border: 2px solid rgba(240, 249, 255, 0.88);
+  box-shadow:
+    0 0 0 1px rgba(56, 189, 248, 0.55),
+    0 8px 24px rgba(14, 52, 92, 0.18),
+    0 0 18px rgba(125, 211, 252, 0.28),
+    inset 0 2px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -2px 0 rgba(56, 189, 248, 0.38),
+    inset 0 0 16px rgba(224, 242, 254, 0.34);
+}
+
+.dark .ice-frame-edge {
+  border: 2px solid rgba(224, 242, 254, 0.62);
+  box-shadow:
+    0 0 0 1px rgba(56, 189, 248, 0.42),
+    0 12px 30px rgba(0, 0, 0, 0.46),
+    0 0 20px rgba(125, 211, 252, 0.24),
+    inset 0 2px 0 rgba(255, 255, 255, 0.65),
+    inset 0 -2px 0 rgba(56, 189, 248, 0.35),
+    inset 0 0 14px rgba(186, 230, 253, 0.20);
 }
 
 /* Custom sleek scrollbar for move notation & chat */
@@ -154,6 +263,219 @@ html[data-app-theme='crimson'] .app-shell-canvas {
   to {
     opacity: 1;
     transform: scale(1);
+  }
+}
+
+@keyframes logoBreath {
+  0%, 100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+}
+
+/* Living frozen ice & icicle animations (compositor-only) */
+@keyframes icicleSway {
+  0%, 100% {
+    transform: rotate(-0.8deg) translateY(0px);
+  }
+  50% {
+    transform: rotate(0.9deg) translateY(0.8px);
+  }
+}
+
+@keyframes iceCrystalPulse {
+  0%, 100% {
+    opacity: 0.88;
+    filter: brightness(1) drop-shadow(0 2px 5px rgba(56, 189, 248, 0.32));
+  }
+  50% {
+    opacity: 1;
+    filter: brightness(1.16) drop-shadow(0 3px 10px rgba(125, 211, 252, 0.62));
+  }
+}
+
+@keyframes iceRimBreathe {
+  0%, 100% {
+    opacity: 0.82;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes iceShimmerSweep {
+  0% {
+    transform: translateX(-120%) skewX(-22deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.72;
+  }
+  80% {
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(320%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes icicleDrop {
+  0%, 12% {
+    transform: translateY(0px) scale(0.45);
+    opacity: 0;
+  }
+  22% {
+    transform: translateY(2px) scale(1);
+    opacity: 0.95;
+  }
+  34% {
+    transform: translateY(4px) scale(1.08, 1.25);
+    opacity: 0.98;
+  }
+  72% {
+    transform: translateY(44px) scale(0.72, 1.45);
+    opacity: 0.78;
+  }
+  88%, 100% {
+    transform: translateY(62px) scale(0.3, 0.6);
+    opacity: 0;
+  }
+}
+
+@keyframes icicleDropCard {
+  0%, 16% {
+    transform: translateY(0px) scale(0.4);
+    opacity: 0;
+  }
+  26% {
+    transform: translateY(1px) scale(1);
+    opacity: 0.92;
+  }
+  75% {
+    transform: translateY(22px) scale(0.68, 1.35);
+    opacity: 0.72;
+  }
+  92%, 100% {
+    transform: translateY(32px) scale(0.25, 0.5);
+    opacity: 0;
+  }
+}
+
+@keyframes frostTwinkle {
+  0%, 100% {
+    transform: scale(0.25) rotate(0deg);
+    opacity: 0;
+  }
+  42% {
+    transform: scale(1.15) rotate(45deg);
+    opacity: 0.98;
+  }
+  60% {
+    transform: scale(0.75) rotate(68deg);
+    opacity: 0.65;
+  }
+}
+
+.ice-sway {
+  transform-origin: top center;
+  animation: icicleSway 4.8s ease-in-out infinite;
+}
+
+.ice-sway-slow {
+  transform-origin: top center;
+  animation: icicleSway 6.2s ease-in-out infinite reverse;
+}
+
+.ice-pulse {
+  animation: iceCrystalPulse 3.6s ease-in-out infinite;
+}
+
+.ice-rim-breathe {
+  animation: iceRimBreathe 4.2s ease-in-out infinite;
+}
+
+.ice-shimmer {
+  animation: iceShimmerSweep 4.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.ice-drop {
+  transform-origin: top center;
+  animation: icicleDrop 3.8s ease-in infinite;
+}
+
+.ice-drop-card {
+  transform-origin: top center;
+  animation: icicleDropCard 4.6s ease-in infinite;
+}
+
+.frost-sparkle {
+  transform-origin: center;
+  animation: frostTwinkle 2.8s ease-in-out infinite;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Photorealistic macro-ice blending: pure black turns invisible on dark surfaces,
+   and inverted+hue-rotated turns pure white invisible on light surfaces */
+.real-ice-blend-dark {
+  mix-blend-mode: screen;
+}
+
+.real-ice-blend {
+  mix-blend-mode: multiply;
+  filter: invert(1) hue-rotate(180deg) brightness(0.96) saturate(1.15);
+  opacity: 0.42;
+}
+
+.dark .real-ice-blend {
+  mix-blend-mode: screen;
+  filter: brightness(1.06) contrast(1.08);
+  opacity: 0.92;
+}
+
+@keyframes realIceBreathe {
+  0%, 100% {
+    filter: brightness(0.98) contrast(1.05);
+  }
+  50% {
+    filter: brightness(1.14) contrast(1.12);
+  }
+}
+
+.real-ice-alive {
+  animation: realIceBreathe 4.2s ease-in-out infinite;
+}
+
+@media (max-width: 640px) {
+  .ios-glass {
+    backdrop-filter: blur(20px) saturate(165%);
+    -webkit-backdrop-filter: blur(20px) saturate(165%);
+  }
+  .dark .ios-glass {
+    backdrop-filter: blur(22px) saturate(170%);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
   }
 }
 

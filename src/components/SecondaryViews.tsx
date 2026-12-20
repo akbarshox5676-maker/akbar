@@ -31,12 +31,24 @@ import {
   WATCH_GAMES,
   type SocialFriend,
 } from '../data/chessContent';
-import type { BoardThemeId, Language } from '../types/chess';
+import type {
+  BoardThemeId,
+  Language,
+  LiveRoomSummary,
+} from '../types/chess';
 import { chessSound } from '../utils/sound';
 import { Chessboard } from './Chessboard';
 import { CountryFlag } from './CountryFlag';
 
-export function PuzzlesView({ boardTheme }: { boardTheme: BoardThemeId }) {
+export function PuzzlesView({
+  boardTheme,
+  onPuzzleSolved,
+  onOpenPuzzleRush,
+}: {
+  boardTheme: BoardThemeId;
+  onPuzzleSolved?: () => void;
+  onOpenPuzzleRush?: () => void;
+}) {
   const [puzzleIdx, setPuzzleIdx] = useState(0);
   const puzzle = PUZZLES[puzzleIdx];
 
@@ -85,6 +97,7 @@ export function PuzzlesView({ boardTheme }: { boardTheme: BoardThemeId }) {
         setFen(chess.fen());
         setStatus('solved');
         chessSound.playGameEnd(true);
+        onPuzzleSolved?.();
         setStreak((s) => {
           const updated = s + 1;
           try {
@@ -178,6 +191,16 @@ export function PuzzlesView({ boardTheme }: { boardTheme: BoardThemeId }) {
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Retry</span>
           </button>
+
+          {onOpenPuzzleRush && (
+            <button
+              type="button"
+              onClick={onOpenPuzzleRush}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#f59e0b]/20 hover:bg-[#f59e0b]/30 text-[#92400e] dark:text-[#fbbf24] text-xs font-bold cursor-pointer"
+            >
+              <span>Puzzle Rush (3m)</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -388,12 +411,34 @@ export function WatchView({
   boardTheme,
   isOffline = false,
   language = 'en',
+  onSpectateRoom,
 }: {
   boardTheme: BoardThemeId;
   isOffline?: boolean;
   language?: Language;
+  onSpectateRoom?: (code: string) => void;
 }) {
   const isUz = language === 'uz';
+  const [liveRooms, setLiveRooms] = useState<LiveRoomSummary[]>([]);
+
+  useEffect(() => {
+    if (isOffline) return;
+    let active = true;
+    const loadRooms = () => {
+      fetch('/api/live-games')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { games?: LiveRoomSummary[] } | null) => {
+          if (active && data?.games) setLiveRooms(data.games);
+        })
+        .catch(() => {});
+    };
+    loadRooms();
+    const id = window.setInterval(loadRooms, 6000);
+    return () => {
+      active = false;
+      window.clearInterval(id);
+    };
+  }, [isOffline]);
 
   const [videos, setVideos] = useState<BroadcastVideoItem[]>(FALLBACK_VIDEOS);
   const [selectedVideoId, setSelectedVideoId] = useState<string>(FALLBACK_VIDEOS[0].id);
@@ -811,6 +856,51 @@ export function WatchView({
               {isUz ? 'Klassik Partiyalar' : 'Classic Replays'}
             </button>
           </div>
+
+          {!isOffline && (
+            <div className="rounded-xl ios-glass-subtle p-3 space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span>{isUz ? 'Jonli foydalanuvchi o‘yinlari' : 'Live Player Rooms'}</span>
+                <span className="font-mono-tabular text-[#5e625d] dark:text-[#9cb1c7]">
+                  {liveRooms.length}
+                </span>
+              </div>
+              {liveRooms.length === 0 ? (
+                <p className="text-[11px] text-[#5e625d] dark:text-[#9cb1c7]">
+                  {isUz
+                    ? 'Hozircha faol xona yo‘q. Onlayn o‘yin boshlansa shu yerda ko‘rinadi.'
+                    : 'No active player rooms right now. Start an online match to appear here.'}
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {liveRooms.map((rm) => (
+                    <div
+                      key={rm.code}
+                      className="flex items-center justify-between gap-2 text-xs px-2.5 py-2 rounded-lg bg-white/50 dark:bg-white/[0.06]"
+                    >
+                      <div className="min-w-0 truncate">
+                        <span className="font-semibold">{rm.whiteName}</span>
+                        <span className="opacity-60 mx-1">vs</span>
+                        <span className="font-semibold">{rm.blackName}</span>
+                        <span className="text-[11px] font-mono-tabular opacity-65 ml-1.5">
+                          · {rm.moveCount} {isUz ? 'yurish' : 'plies'}
+                        </span>
+                      </div>
+                      {onSpectateRoom && (
+                        <button
+                          type="button"
+                          onClick={() => onSpectateRoom(rm.code)}
+                          className="px-2.5 py-1 rounded-lg bg-[#38bdf8] text-[#06121f] text-[11px] font-bold cursor-pointer shrink-0"
+                        >
+                          {isUz ? 'Kuzatish' : 'Watch'}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {isShowingSseStream ? (
             <div className="space-y-2">
@@ -1258,6 +1348,12 @@ export function MoreView({
   onOpenLeaderboard,
   onOpenMessages,
   onOpenPremium,
+  onOpenHistory,
+  onOpenTournaments,
+  onOpenPuzzleRush,
+  onOpenMissions,
+  onOpenClubs,
+  onOpenChessClock,
   language = 'en',
 }: {
   currentFen: string;
@@ -1268,6 +1364,12 @@ export function MoreView({
   onOpenLeaderboard?: () => void;
   onOpenMessages?: () => void;
   onOpenPremium?: () => void;
+  onOpenHistory?: () => void;
+  onOpenTournaments?: () => void;
+  onOpenPuzzleRush?: () => void;
+  onOpenMissions?: () => void;
+  onOpenClubs?: () => void;
+  onOpenChessClock?: () => void;
   language?: Language;
 }) {
   const isUz = language === 'uz';
@@ -1300,8 +1402,8 @@ export function MoreView({
         </h1>
         <p className="text-sm text-[#5e625d] dark:text-[#9ea49e] mt-1">
           {isUz
-            ? "Reyting jadvali, xabarlar, do'stlar, sozlamalar hamda PGN / FEN vositalari."
-            : 'Access Leaderboard, Messages, Chess News, Friends, Settings, PGN export, and custom FEN loader.'}
+            ? "Reyting jadvali, xabarlar, turnirlar, arxiv hamda PGN / FEN vositalari."
+            : 'Access Leaderboard, Messages, Tournaments, Match Archive, Friends, PGN export, and custom FEN loader.'}
         </p>
       </div>
 
@@ -1318,6 +1420,36 @@ export function MoreView({
               </div>
               <div className="text-xs text-[#5e625d] dark:text-[#9ea49e] mt-1">
                 {isUz ? 'Rapid, Blitz va Bullet o‘rinlar' : 'Top Rapid, Blitz & Bullet players'}
+              </div>
+            </button>
+          )}
+
+          {onOpenTournaments && (
+            <button
+              type="button"
+              onClick={onOpenTournaments}
+              className="ios-glass rounded-2xl p-4 text-left hover:border-[#eab308] transition-colors cursor-pointer"
+            >
+              <div className="text-sm font-bold text-[#b45309] dark:text-[#facc15]">
+                {isUz ? 'Arena Turnirlar' : 'Arena Tournaments'}
+              </div>
+              <div className="text-xs text-[#5e625d] dark:text-[#9ea49e] mt-1">
+                {isUz ? 'Jonli Blitz & Bullet arenalari' : 'Join live Blitz & Bullet arenas'}
+              </div>
+            </button>
+          )}
+
+          {onOpenHistory && (
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              className="ios-glass rounded-2xl p-4 text-left hover:border-[#81b64c] transition-colors cursor-pointer"
+            >
+              <div className="text-sm font-bold text-[#4e7a24] dark:text-[#81b64c]">
+                {isUz ? 'O‘yinlar Arxivi' : 'Match Archive'}
+              </div>
+              <div className="text-xs text-[#5e625d] dark:text-[#9ea49e] mt-1">
+                {isUz ? 'Saqlangan partiyalar va tahlil' : 'Saved games & accuracy review'}
               </div>
             </button>
           )}
@@ -1384,6 +1516,66 @@ export function MoreView({
               {isUz ? 'Donalar naqshi, mavzu va til' : 'Piece ornaments, themes & audio'}
             </div>
           </button>
+
+          {onOpenPuzzleRush && (
+            <button
+              type="button"
+              onClick={onOpenPuzzleRush}
+              className="ios-glass rounded-2xl p-4 text-left hover:border-[#f59e0b] transition-colors cursor-pointer"
+            >
+              <div className="text-sm font-bold text-[#b45309] dark:text-[#fbbf24]">
+                {isUz ? 'Puzzle Rush (3 daqiqa)' : 'Puzzle Rush (3 min)'}
+              </div>
+              <div className="text-xs text-[#5e625d] dark:text-[#9ea49e] mt-1">
+                {isUz ? 'Tezkor taktik rekordlar poygasi' : 'Speed tactics & high-score mode'}
+              </div>
+            </button>
+          )}
+
+          {onOpenMissions && (
+            <button
+              type="button"
+              onClick={onOpenMissions}
+              className="ios-glass rounded-2xl p-4 text-left hover:border-[#38bdf8] transition-colors cursor-pointer"
+            >
+              <div className="text-sm font-bold text-[#0284c7] dark:text-[#7dd3fc]">
+                {isUz ? 'Kunlik Missiyalar' : 'Daily Missions'}
+              </div>
+              <div className="text-xs text-[#5e625d] dark:text-[#9ea49e] mt-1">
+                {isUz ? 'Vazifalar va muz tanga sovg‘alari' : 'Complete quests for Frost Coins'}
+              </div>
+            </button>
+          )}
+
+          {onOpenClubs && (
+            <button
+              type="button"
+              onClick={onOpenClubs}
+              className="ios-glass rounded-2xl p-4 text-left hover:border-[#38bdf8] transition-colors cursor-pointer"
+            >
+              <div className="text-sm font-bold text-[#0284c7] dark:text-[#7dd3fc]">
+                {isUz ? 'Shaxmat Klublari' : 'Chess Clubs'}
+              </div>
+              <div className="text-xs text-[#5e625d] dark:text-[#9ea49e] mt-1">
+                {isUz ? 'Jamoaga qo‘shilish va chat' : 'Teams, lounges & community'}
+              </div>
+            </button>
+          )}
+
+          {onOpenChessClock && (
+            <button
+              type="button"
+              onClick={onOpenChessClock}
+              className="ios-glass rounded-2xl p-4 text-left hover:border-[#81b64c] transition-colors cursor-pointer"
+            >
+              <div className="text-sm font-bold">
+                {isUz ? 'Haqiqiy Stol Soati' : 'Tabletop Chess Clock'}
+              </div>
+              <div className="text-xs text-[#5e625d] dark:text-[#9ea49e] mt-1">
+                {isUz ? 'Ikki kishilik jonli soat rejimi' : 'Full-screen split physical clock'}
+              </div>
+            </button>
+          )}
         </div>
       )}
 

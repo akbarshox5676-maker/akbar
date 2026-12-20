@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Gem } from 'lucide-react';
 import type { Language, PlayerProfile } from '../types/chess';
 import { CountryFlag } from './CountryFlag';
+import { FrozenFrameEdges } from './FrozenFrameEdges';
 
 interface MatchVsIntroProps {
   me: PlayerProfile;
@@ -17,7 +18,7 @@ export function MatchVsIntro({
   opponent,
   timeControlLabel,
   language,
-  durationMs = 2600,
+  durationMs = 1600,
   onComplete,
 }: MatchVsIntroProps) {
   const isUz = language === 'uz';
@@ -31,13 +32,24 @@ export function MatchVsIntro({
   const myName = me.nickname || me.name;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-6 select-none">
-      <div className="relative w-full max-w-[920px] aspect-[16/9] min-h-[340px] rounded-3xl overflow-hidden shadow-2xl border border-white/15 animate-[fadeIn_320ms_ease-out]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 backdrop-blur-md p-4 sm:p-6 select-none">
+      <div className="relative w-full max-w-[540px] h-[225px] sm:h-[275px] animate-[fadeIn_240ms_ease-out]">
+        {/* Real jagged ice crust, icicles, and corner crystal clusters on edges only */}
+        <FrozenFrameEdges variant="vs" />
+
+        <div className="relative w-full h-full rounded-3xl overflow-hidden ice-rim">
+          {/* Edge-only cold refraction sheen */}
+          <div
+            className="pointer-events-none absolute inset-0 z-20 rounded-3xl"
+            style={{
+              boxShadow:
+                'inset 0 0 22px 4px rgba(186, 230, 253, 0.56), inset 0 3px 0 rgba(255,255,255,0.95)',
+            }}
+            aria-hidden="true"
+          />
+
         {/* Left Diagonal Dark Slate Band (Opponent) */}
-        <div
-          className="absolute inset-0 bg-[#3a3c3b]"
-          aria-hidden="true"
-        />
+        <div className="absolute inset-0 bg-[#3a3c3b]" aria-hidden="true" />
 
         {/* Center Cream Wedge */}
         <div
@@ -58,90 +70,84 @@ export function MatchVsIntro({
         />
 
         {/* Top Header Row: Opponent Nickname (Top Left) · Title · My Nickname (Top Right) */}
-        <div className="relative z-10 flex items-start justify-between gap-3 px-4 sm:px-7 pt-4 sm:pt-6">
-          {/* Top Left: Opponent Nickname */}
-          <div className="flex items-center gap-2.5 min-w-0 max-w-[36%]">
+        <div className="relative z-10 flex items-start justify-between gap-2 px-4 pt-3.5">
+          <div className="flex items-center gap-2 min-w-0 max-w-[38%]">
             <img
               src={opponent.avatarUrl}
               alt={oppName}
-              className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl object-cover ring-2 ring-[#81b64c] shrink-0"
+              referrerPolicy="no-referrer"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover ring-1 ring-[#bae6fd]/80 shrink-0"
             />
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <span className="font-display text-sm sm:text-lg font-bold text-white truncate drop-shadow">
+              <div className="flex items-center gap-1">
+                <span className="font-display text-xs sm:text-sm font-bold text-white truncate drop-shadow">
                   {oppName}
                 </span>
-                {opponent.isPremium && <Gem className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />}
+                {opponent.isPremium && <Gem className="w-3 h-3 text-[#38bdf8] shrink-0" />}
                 <CountryFlag code={opponent.country} label={opponent.countryName} />
               </div>
-              <div className="text-[11px] sm:text-xs font-mono-tabular font-semibold text-[#b8deb0]">
+              <div className="text-[10px] font-mono-tabular font-semibold text-[#b8deb0]">
                 {opponent.rating}
               </div>
             </div>
           </div>
 
-          {/* Center Editorial Match Title */}
-          <div className="text-center hidden sm:block pt-1">
-            <div className="font-display text-base font-bold tracking-tight text-[#1f1e1a]">
+          <div className="text-center hidden sm:block pt-0.5">
+            <div className="font-display text-xs font-bold tracking-tight text-[#1f1e1a]">
               CrownBoard 1v1
             </div>
-            <div className="text-[11px] font-semibold text-[#47443c] font-mono-tabular">
+            <div className="text-[10px] font-semibold text-[#47443c] font-mono-tabular">
               {timeControlLabel}
             </div>
           </div>
 
-          {/* Top Right: My Nickname */}
-          <div className="flex items-center justify-end gap-2.5 min-w-0 max-w-[36%] text-right">
+          <div className="flex items-center justify-end gap-2 min-w-0 max-w-[38%] text-right">
             <div className="min-w-0">
-              <div className="flex items-center justify-end gap-1.5">
+              <div className="flex items-center justify-end gap-1">
                 <CountryFlag code={me.country} label={me.countryName} />
-                {me.isPremium && <Gem className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />}
-                <span className="font-display text-sm sm:text-lg font-bold text-white truncate drop-shadow">
+                {me.isPremium && <Gem className="w-3 h-3 text-[#38bdf8] shrink-0" />}
+                <span className="font-display text-xs sm:text-sm font-bold text-white truncate drop-shadow">
                   {myName}
                 </span>
               </div>
-              <div className="text-[11px] sm:text-xs font-mono-tabular font-semibold text-white/90">
+              <div className="text-[10px] font-mono-tabular font-semibold text-white/90">
                 {me.rating}
               </div>
             </div>
             <img
               src={me.avatarUrl}
               alt={myName}
-              className="w-9 h-9 sm:w-11 sm:h-11 rounded-xl object-cover ring-2 ring-white/80 shrink-0"
+              referrerPolicy="no-referrer"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg object-cover ring-1 ring-white/85 shrink-0"
             />
           </div>
         </div>
 
-        {/* Center Emblems Row matching the 3-column VS composition */}
-        <div className="relative z-10 h-[62%] grid grid-cols-3 items-center px-4 sm:px-10">
-          {/* Left: Green Chess Pawn Emblem */}
+        {/* Center Compact Emblems Row */}
+        <div className="relative z-10 h-[56%] grid grid-cols-3 items-center px-5 sm:px-8">
           <div className="flex items-center justify-center relative">
             <svg
               viewBox="0 0 120 140"
-              className="w-20 h-24 sm:w-32 sm:h-36 drop-shadow-[0_10px_24px_rgba(0,0,0,0.45)]"
+              className="w-16 h-20 sm:w-20 sm:h-24 drop-shadow-[0_8px_16px_rgba(0,0,0,0.45)]"
               aria-hidden="true"
             >
               <circle cx="60" cy="30" r="18" fill="#6f9c3d" />
-              <path
-                d="M42 48h36l-6 14 14 42H34l14-42-6-14z"
-                fill="#5d8931"
-              />
+              <path d="M42 48h36l-6 14 14 42H34l14-42-6-14z" fill="#5d8931" />
               <rect x="26" y="102" width="68" height="16" rx="8" fill="#6f9c3d" />
               <ellipse cx="53" cy="24" rx="5" ry="6" fill="#90bd59" opacity="0.7" />
             </svg>
             <span
-              className="absolute -right-2 sm:right-0 font-display text-2xl sm:text-4xl font-black italic text-[#d6382b] drop-shadow"
+              className="absolute -right-1 font-display text-lg sm:text-2xl font-black italic text-[#d6382b] drop-shadow"
               aria-hidden="true"
             >
               VS
             </span>
           </div>
 
-          {/* Center: Bold Black Knight Outline Emblem */}
           <div className="flex items-center justify-center">
             <svg
               viewBox="0 0 120 120"
-              className="w-24 h-24 sm:w-36 sm:h-36"
+              className="w-18 h-18 sm:w-22 sm:h-22"
               fill="none"
               aria-hidden="true"
             >
@@ -156,17 +162,16 @@ export function MatchVsIntro({
             </svg>
           </div>
 
-          {/* Right: Blue Stepped Chess Tile Emblem */}
           <div className="flex items-center justify-center relative">
             <span
-              className="absolute -left-2 sm:left-0 font-display text-2xl sm:text-4xl font-black italic text-[#d6382b] drop-shadow"
+              className="absolute -left-1 font-display text-lg sm:text-2xl font-black italic text-[#d6382b] drop-shadow"
               aria-hidden="true"
             >
               VS
             </span>
             <svg
               viewBox="0 0 120 120"
-              className="w-20 h-20 sm:w-32 sm:h-32 drop-shadow-[0_10px_24px_rgba(0,0,0,0.35)]"
+              className="w-16 h-16 sm:w-20 sm:h-20 drop-shadow-[0_8px_16px_rgba(0,0,0,0.35)]"
               aria-hidden="true"
             >
               <rect x="10" y="10" width="100" height="100" rx="22" fill="#4672c4" />
@@ -178,14 +183,15 @@ export function MatchVsIntro({
         </div>
 
         {/* Bottom Subtle Action */}
-        <div className="relative z-10 flex items-center justify-center pb-3">
+        <div className="relative z-10 flex items-center justify-center pb-2.5">
           <button
             type="button"
             onClick={onComplete}
-            className="px-4 py-1.5 rounded-xl bg-black/50 hover:bg-black/70 text-white text-xs font-bold backdrop-blur-md cursor-pointer"
+            className="px-3.5 py-1 rounded-xl bg-black/50 hover:bg-black/70 border border-[#bae6fd]/45 text-white text-[11px] font-bold backdrop-blur-md cursor-pointer whitespace-nowrap"
           >
-            {isUz ? 'O‘yinni boshlash →' : 'Start Match →'}
+            {isUz ? 'Boshlash →' : 'Start →'}
           </button>
+        </div>
         </div>
       </div>
     </div>

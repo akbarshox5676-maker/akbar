@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess, type Color, type PieceSymbol, type Square } from 'chess.js';
 import { BOARD_THEMES, type BoardThemeId } from '../types/chess';
 import { ChessPiece } from './ChessPiece';
+import { FrozenFrameEdges } from './FrozenFrameEdges';
 
 interface ChessboardProps {
   fen: string;
@@ -12,6 +13,11 @@ interface ChessboardProps {
   boardTheme?: BoardThemeId;
   showCoordinates?: boolean;
   showLegalHints?: boolean;
+  enablePremoves?: boolean;
+  playerColor?: Color;
+  isPlayerTurn?: boolean;
+  premove?: { from: Square; to: Square } | null;
+  onSetPremove?: (pm: { from: Square; to: Square } | null) => void;
   onMove: (from: Square, to: Square, promotion?: PieceSymbol) => boolean;
 }
 
@@ -36,6 +42,70 @@ interface PendingPromotion {
   color: Color;
 }
 
+interface DrawnArrow {
+  from: Square;
+  to: Square;
+  color: string;
+}
+
+function getArrowColorFromEvent(e: React.PointerEvent | PointerEvent | MouseEvent): string {
+  if (e.shiftKey) return '#22c55e';
+  if (e.ctrlKey || e.metaKey) return '#ef4444';
+  if (e.altKey) return '#3b82f6';
+  return '#f59e0b';
+}
+
+function squareToCenter(sq: Square, flipped: boolean): { x: number; y: number } {
+  const fileIdx = FILES.indexOf(sq[0] as (typeof FILES)[number]);
+  const rankIdx = RANKS.indexOf(sq[1] as (typeof RANKS)[number]);
+  const col = flipped ? 7 - fileIdx : fileIdx;
+  const row = flipped ? 7 - rankIdx : rankIdx;
+  return { x: col + 0.5, y: row + 0.5 };
+}
+
+function renderSvgArrow(
+  from: Square,
+  to: Square,
+  color: string,
+  flipped: boolean,
+  key: string,
+  opacity = 0.85
+) {
+  const p1 = squareToCenter(from, flipped);
+  const p2 = squareToCenter(to, flipped);
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 0.1) return null;
+
+  const ux = dx / len;
+  const uy = dy / len;
+  const headLen = 0.34;
+  const shaftEnd = { x: p2.x - ux * (headLen * 0.72), y: p2.y - uy * (headLen * 0.72) };
+  const shaftStart = { x: p1.x + ux * 0.22, y: p1.y + uy * 0.22 };
+  const perpX = -uy;
+  const perpY = ux;
+  const headBase = { x: p2.x - ux * headLen, y: p2.y - uy * headLen };
+  const left = `${(headBase.x + perpX * 0.18).toFixed(3)},${(headBase.y + perpY * 0.18).toFixed(3)}`;
+  const right = `${(headBase.x - perpX * 0.18).toFixed(3)},${(headBase.y - perpY * 0.18).toFixed(3)}`;
+  const tip = `${p2.x.toFixed(3)},${p2.y.toFixed(3)}`;
+
+  return (
+    <g key={key} opacity={opacity}>
+      <line
+        x1={shaftStart.x}
+        y1={shaftStart.y}
+        x2={shaftEnd.x}
+        y2={shaftEnd.y}
+        stroke={color}
+        strokeWidth={0.145}
+        strokeLinecap="round"
+      />
+      <polygon points={`${tip} ${left} ${right}`} fill={color} />
+    </g>
+  );
+}
+
 export function Chessboard({
   fen,
   flipped,
@@ -45,13 +115,22 @@ export function Chessboard({
   boardTheme = 'green',
   showCoordinates = true,
   showLegalHints = true,
+  enablePremoves = false,
+  playerColor,
+  isPlayerTurn = true,
+  premove = null,
+  onSetPremove,
   onMove,
 }: ChessboardProps) {
   const boardRef = useRef<HTMLDivElement | null>(null);
+  const rightDragStartRef = useRef<{ sq: Square; color: string } | null>(null);
   const [selectedSquare, setSelectedSquare] = useState<Square | null>(null);
+  const [premoveFrom, setPremoveFrom] = useState<Square | null>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [hoverSquare, setHoverSquare] = useState<Square | null>(null);
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+  const [arrows, setArrows] = useState<DrawnArrow[]>([]);
+  const [highlights, setHighlights] = useState<Map<Square, string>>(() => new Map());
 
   const theme = BOARD_THEMES.find((t) => t.id === boardTheme) ?? BOARD_THEMES[0];
 
@@ -65,7 +144,16 @@ export function Chessboard({
     setPendingPromotion(null);
     setDragState(null);
     setHoverSquare(null);
-  }, [fen]);
+    setArrows([]);
+    setHighlights(new Map());
+    if (isPlayerTurn) {
+      setPremoveFrom(null);
+    }
+  }, [fen, isPlayerTurn]);
+
+  const canPremoveNow = Boolean(
+    enablePremoves && onSetPremove && playerColor && !isPlayerTurn && !chess.isGameOver()
+  );
 
   const activeSourceSquare = dragState?.isDragging ? dragState.from : selectedSquare;
   const legalMovesForSource = activeSourceSquare
@@ -186,7 +274,39 @@ export function Chessboard({
     square: Square,
     piece: { type: PieceSymbol; color: Color } | null
   ) => {
-    if (e.button !== 0 || !canInteract) return;
+    if (e.button === 2) {
+      e.preventDefault();
+      rightDragStartRef.current = { sq: square, color: getArrowColorFromEvent(e) };
+      if (premove && onSetPremove) {
+        onSetPremove(null);
+      }
+      setPremoveFrom(null);
+      return;
+    }
+
+    if (e.button !== 0) return;
+
+    if (arrows.length > 0 || highlights.size > 0) {
+      setArrows([]);
+      setHighlights(new Map());
+    }
+
+    if (canPremoveNow) {
+      if (premoveFrom && premoveFrom !== square) {
+        onSetPremove?.({ from: premoveFrom, to: square });
+        setPremoveFrom(null);
+        return;
+      }
+      if (piece && piece.color === playerColor) {
+        setPremoveFrom((prev) => (prev === square ? null : square));
+      } else {
+        setPremoveFrom(null);
+        onSetPremove?.(null);
+      }
+      return;
+    }
+
+    if (!canInteract) return;
     if (pendingPromotion) {
       setPendingPromotion(null);
       return;
@@ -218,14 +338,48 @@ export function Chessboard({
     setSelectedSquare(null);
   };
 
+  const handleSquarePointerUp = (
+    e: React.PointerEvent<HTMLDivElement>,
+    square: Square
+  ) => {
+    if (e.button !== 2 || !rightDragStartRef.current) return;
+    e.preventDefault();
+    const { sq: fromSq, color } = rightDragStartRef.current;
+    rightDragStartRef.current = null;
+
+    if (fromSq === square) {
+      setHighlights((prev) => {
+        const next = new Map(prev);
+        if (next.get(square) === color) {
+          next.delete(square);
+        } else {
+          next.set(square, color);
+        }
+        return next;
+      });
+    } else {
+      setArrows((prev) => {
+        const existsIdx = prev.findIndex((a) => a.from === fromSq && a.to === square);
+        if (existsIdx >= 0) {
+          return prev.filter((_, i) => i !== existsIdx);
+        }
+        return [...prev, { from: fromSq, to: square, color }];
+      });
+    }
+  };
+
   const rows = flipped ? [...Array(8).keys()].reverse() : [...Array(8).keys()];
   const cols = flipped ? [...Array(8).keys()].reverse() : [...Array(8).keys()];
 
   return (
-    <div className="relative w-full aspect-square select-none p-1.5 rounded-2xl ios-glass">
+    <div
+      className="relative w-full aspect-square select-none p-1.5 rounded-2xl ios-glass"
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <FrozenFrameEdges variant="card" />
       <div
         ref={boardRef}
-        className="grid grid-cols-8 grid-rows-8 w-full h-full rounded-[10px] overflow-hidden ring-1 ring-black/15 dark:ring-white/15 touch-none"
+        className="relative grid grid-cols-8 grid-rows-8 w-full h-full rounded-[10px] overflow-hidden ring-1 ring-black/15 dark:ring-white/15 touch-none"
         role="grid"
         aria-label="Chessboard"
       >
@@ -243,6 +397,9 @@ export function Chessboard({
               lastMove?.from === square || lastMove?.to === square;
             const isHintSquare =
               hintMove?.from === square || hintMove?.to === square;
+            const isPremoveSquare =
+              premove?.from === square || premove?.to === square || premoveFrom === square;
+            const highlightColor = highlights.get(square);
             const targetInfo = legalTargets.get(square);
             const isKingInCheck =
               isCheck && piece?.type === 'k' && piece.color === activeTurn;
@@ -265,18 +422,30 @@ export function Chessboard({
               <div
                 key={square}
                 onPointerDown={(e) => handleSquarePointerDown(e, square, piece)}
+                onPointerUp={(e) => handleSquarePointerUp(e, square)}
                 data-square={square}
                 role="gridcell"
                 aria-label={`${square}${piece ? ` ${piece.color === 'w' ? 'White' : 'Black'} ${piece.type}` : ''}`}
                 className={`relative flex items-center justify-center transition-colors duration-150 ${
                   canInteract && piece && piece.color === activeTurn
                     ? 'cursor-grab active:cursor-grabbing'
-                    : targetInfo
+                    : targetInfo || (canPremoveNow && piece?.color === playerColor)
                     ? 'cursor-pointer'
                     : 'cursor-default'
                 }`}
                 style={{ backgroundColor: bgColor }}
               >
+                {highlightColor && (
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{ backgroundColor: highlightColor, opacity: 0.42 }}
+                  />
+                )}
+
+                {isPremoveSquare && (
+                  <div className="absolute inset-0 bg-rose-500/38 pointer-events-none" />
+                )}
+
                 {isKingInCheck && (
                   <div
                     className="absolute inset-0 pointer-events-none"
@@ -334,6 +503,29 @@ export function Chessboard({
               </div>
             );
           })
+        )}
+
+        {(arrows.length > 0 || hintMove || premove) && (
+          <svg
+            viewBox="0 0 8 8"
+            className="absolute inset-0 w-full h-full pointer-events-none z-[25]"
+            aria-hidden="true"
+          >
+            {hintMove &&
+              renderSvgArrow(hintMove.from, hintMove.to, '#0284c7', flipped, 'hint-arrow', 0.8)}
+            {premove &&
+              renderSvgArrow(premove.from, premove.to, '#f43f5e', flipped, 'premove-arrow', 0.72)}
+            {arrows.map((arrow, idx) =>
+              renderSvgArrow(
+                arrow.from,
+                arrow.to,
+                arrow.color,
+                flipped,
+                `arrow-${idx}-${arrow.from}-${arrow.to}`,
+                0.82
+              )
+            )}
+          </svg>
         )}
       </div>
 

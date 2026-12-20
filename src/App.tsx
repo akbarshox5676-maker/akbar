@@ -4,6 +4,11 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { ArrowLeft, Check, Copy, Globe, LogOut as LeaveIcon, WifiOff } from 'lucide-react';
 import {
   auth,
+  deleteSavedGame,
+  fetchSavedGames,
+  registerPlayerOnServer,
+  savePlayerRating,
+  saveSavedGame,
   signOut,
   syncFirebaseUserProfile,
   syncLeaderboardProfile,
@@ -15,8 +20,10 @@ import { PieceStyleProvider } from './components/ChessPiece';
 import { Chessboard } from './components/Chessboard';
 import { EvalBar } from './components/EvalBar';
 import { GameOverModal } from './components/GameOverModal';
+import { GameReviewModal } from './components/GameReviewModal';
 import { LeaderboardModal } from './components/LeaderboardModal';
 import { LoginGate } from './components/LoginGate';
+import { MatchHistoryModal } from './components/MatchHistoryModal';
 import { MatchSidebar } from './components/MatchSidebar';
 import { MatchVsIntro } from './components/MatchVsIntro';
 import { MessagesModal } from './components/MessagesModal';
@@ -26,8 +33,16 @@ import { PieceStylePicker } from './components/PieceStylePicker';
 import { PlayMenuHub } from './components/PlayMenuHub';
 import { PlayerBar } from './components/PlayerBar';
 import { PremiumModal } from './components/PremiumModal';
+import { ChessClockModal } from './components/ChessClockModal';
+import { ClubsModal } from './components/ClubsModal';
+import { DailyMissionsModal } from './components/DailyMissionsModal';
 import { ProfileView } from './components/ProfileView';
+import { PuzzleRushModal } from './components/PuzzleRushModal';
+import { SnowfallOverlay } from './components/SnowfallOverlay';
+import { FrozenFrameEdges } from './components/FrozenFrameEdges';
 import { SplashIntro } from './components/SplashIntro';
+import { TournamentsModal } from './components/TournamentsModal';
+import { IncomingChallengeToast } from './components/IncomingChallengeToast';
 import {
   LearnView,
   MoreView,
@@ -36,25 +51,29 @@ import {
   SocialView,
   WatchView,
 } from './components/SecondaryViews';
-import type { SocialFriend } from './data/chessContent';
+import { pickRandomOpponent, type SocialFriend } from './data/chessContent';
 import {
   TIME_CONTROLS,
   type AppSettings,
   type BoardThemeId,
   type BotDifficulty,
   type ChatMessage,
+  type DailyMissionState,
   type GameMode,
   type GameResult,
   type GameStatus,
+  type IncomingChallenge,
   type MoveRecord,
   type NavSection,
   type OnlineRoomSnapshot,
   type PieceStyleId,
   type PlayerProfile,
   type PublicLobbyItem,
+  type SavedGameRecord,
   type TimeControlId,
 } from './types/chess';
 import {
+  calculateEloDelta,
   detectOpening,
   evaluateBoard,
   findBestMove,
@@ -198,6 +217,7 @@ export default function App() {
       boardTheme: 'green',
       pieceStyle: 'roman',
       appTheme: 'emerald',
+      snowEnabled: true,
     };
     try {
       const saved = localStorage.getItem('crownboard_settings');
@@ -234,6 +254,91 @@ export default function App() {
   const [showLeaderboardModal, setShowLeaderboardModal] = useState(false);
   const [showMessagesModal, setShowMessagesModal] = useState(false);
   const [showPremiumModal, setShowPremiumModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [showTournamentsModal, setShowTournamentsModal] = useState(false);
+  const [showPuzzleRushModal, setShowPuzzleRushModal] = useState(false);
+  const [showMissionsModal, setShowMissionsModal] = useState(false);
+  const [showClubsModal, setShowClubsModal] = useState(false);
+  const [showChessClockModal, setShowChessClockModal] = useState(false);
+  const [floatingReaction, setFloatingReaction] = useState<string | null>(null);
+  const [dailyMissions, setDailyMissions] = useState<DailyMissionState>(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const fresh: DailyMissionState = {
+      dateKey: today,
+      puzzlesSolved: 0,
+      matchesPlayed: 0,
+      matchesWon: 0,
+      rushPlayed: 0,
+      claimedIds: [],
+      frostCoins: 0,
+    };
+    try {
+      const raw = localStorage.getItem('crownboard_daily_missions');
+      if (raw) {
+        const parsed = JSON.parse(raw) as DailyMissionState;
+        if (parsed.dateKey === today) return parsed;
+        return { ...fresh, frostCoins: parsed.frostCoins || 0 };
+      }
+    } catch {
+      // ignore
+    }
+    return fresh;
+  });
+
+  const updateMissions = useCallback(
+    (updater: (prev: DailyMissionState) => DailyMissionState) => {
+      setDailyMissions((prev) => {
+        const next = updater(prev);
+        try {
+          localStorage.setItem('crownboard_daily_missions', JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    []
+  );
+  const [reviewTarget, setReviewTarget] = useState<{
+    title: string;
+    pgnOrSans: string | string[];
+    opening?: string;
+    resultLabel?: string;
+    eloDelta?: number;
+  } | null>(null);
+  const [lastEloDelta, setLastEloDelta] = useState<number | null>(null);
+  const [premove, setPremove] = useState<{ from: Square; to: Square } | null>(null);
+  const [savedGames, setSavedGames] = useState<SavedGameRecord[]>(() => {
+    try {
+      const raw = localStorage.getItem('crownboard_saved_games');
+      if (raw) return JSON.parse(raw) as SavedGameRecord[];
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [unlockedAchievements, setUnlockedAchievements] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('crownboard_achievements');
+      if (raw) return JSON.parse(raw) as string[];
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  const unlockAchievement = useCallback((id: string) => {
+    setUnlockedAchievements((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [...prev, id];
+      try {
+        localStorage.setItem('crownboard_achievements', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   // Network online/offline detection -> automatic offline fallback to Bot
   useEffect(() => {
@@ -252,11 +357,20 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
       if (fbUser) {
         try {
+          const providerId = fbUser.providerData[0]?.providerId || '';
+          const detectedProvider: 'google' | 'email' | 'cloud' | 'facebook' =
+            providerId.includes('apple')
+              ? 'cloud'
+              : providerId.includes('facebook')
+              ? 'facebook'
+              : providerId.includes('password')
+              ? 'email'
+              : 'google';
           const profile = await syncFirebaseUserProfile(fbUser.uid, {
             displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'Player',
             email: fbUser.email,
             avatarUrl: fbUser.photoURL,
-            provider: 'google',
+            provider: detectedProvider,
             emailVerified: fbUser.emailVerified,
           });
           setCurrentUser(profile);
@@ -264,6 +378,29 @@ export default function App() {
           setHasEnteredPlatform(true);
           setSplashDone(true);
           syncLeaderboardProfile(profile).catch(() => {});
+          registerPlayerOnServer(profile).catch(() => {});
+          if (fbUser.emailVerified) {
+            fetchSavedGames()
+              .then((cloudGames) => {
+                if (cloudGames.length > 0) {
+                  setSavedGames((prev) => {
+                    const map = new Map<string, SavedGameRecord>();
+                    for (const g of prev) map.set(g.id, g);
+                    for (const g of cloudGames) map.set(g.id, g);
+                    const merged = Array.from(map.values())
+                      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+                      .slice(0, 40);
+                    try {
+                      localStorage.setItem('crownboard_saved_games', JSON.stringify(merged));
+                    } catch {
+                      // ignore
+                    }
+                    return merged;
+                  });
+                }
+              })
+              .catch(() => {});
+          }
         } catch {
           setCurrentUser({
             uid: fbUser.uid,
@@ -297,6 +434,9 @@ export default function App() {
       'data-app-theme',
       settings.appTheme || 'emerald'
     );
+    if (settings.soundPack) {
+      chessSound.setSoundPack(settings.soundPack);
+    }
     try {
       localStorage.setItem('crownboard_settings', JSON.stringify(settings));
     } catch {
@@ -312,7 +452,10 @@ export default function App() {
   const [timeControlId, setTimeControlId] = useState<TimeControlId>('rapid_10');
   const [gameMode, setGameMode] = useState<GameMode>('bot');
   const [difficulty, setDifficulty] = useState<BotDifficulty>('master');
-  const [customOpponent, setCustomOpponent] = useState<PlayerProfile | null>(null);
+  const [customOpponent, setCustomOpponent] = useState<PlayerProfile | null>(() =>
+    pickRandomOpponent('master')
+  );
+  const lastBotNameRef = useRef<string>('');
   const [humanColor, setHumanColor] = useState<Color>('w');
   const [flipped, setFlipped] = useState<boolean>(false);
 
@@ -349,6 +492,8 @@ export default function App() {
   const [wsConnected, setWsConnected] = useState(false);
   const [isSearchingMatch, setIsSearchingMatch] = useState(false);
   const [publicLobbies, setPublicLobbies] = useState<PublicLobbyItem[]>([]);
+  const [incomingChallenge, setIncomingChallenge] = useState<IncomingChallenge | null>(null);
+  const [challengeNotice, setChallengeNotice] = useState<string | null>(null);
   const [onlineRoom, setOnlineRoom] = useState<OnlineRoomSnapshot | null>(null);
   const [onlineError, setOnlineError] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
@@ -364,6 +509,8 @@ export default function App() {
   const botTimerRef = useRef<number | null>(null);
   const lastLowTickWhiteRef = useRef<number>(-1);
   const lastLowTickBlackRef = useRef<number>(-1);
+  const gameArchivedRef = useRef<boolean>(false);
+  const archiveOnlineRef = useRef<((snap: OnlineRoomSnapshot) => void) | null>(null);
 
   const humanProfile = currentUser ?? WHITE_PLAYER_DEFAULT;
   const onlineSelfProfile = useMemo<PlayerProfile>(
@@ -410,7 +557,14 @@ export default function App() {
         attempt = 0;
         setWsConnected(true);
         setOnlineError(null);
-        ws.send(JSON.stringify({ type: 'hello', clientId }));
+        ws.send(
+          JSON.stringify({
+            type: 'hello',
+            clientId,
+            uid: humanProfileRef.current.uid,
+            profile: humanProfileRef.current,
+          })
+        );
 
         // Auto-join room from URL or reconnect to active room
         const roomToJoin = pendingRoomJoinRef.current;
@@ -438,6 +592,29 @@ export default function App() {
         const type = String(msg.type ?? '');
         if (type === 'lobby_list') {
           setPublicLobbies((msg.rooms as PublicLobbyItem[]) ?? []);
+          return;
+        }
+        if (type === 'incoming_challenge') {
+          const ch = msg as unknown as IncomingChallenge;
+          setIncomingChallenge(ch);
+          chessSound.playCheck();
+          return;
+        }
+        if (type === 'challenge_cancelled') {
+          const chId = String(msg.challengeId ?? '');
+          setIncomingChallenge((prev) => (prev && prev.challengeId === chId ? null : prev));
+          return;
+        }
+        if (type === 'challenge_sent') {
+          const targetName = String(msg.targetName ?? "O'yinchi");
+          setChallengeNotice(`${targetName} ga taklif yuborildi. Javob kutilmoqda...`);
+          window.setTimeout(() => setChallengeNotice(null), 4500);
+          return;
+        }
+        if (type === 'challenge_declined') {
+          const targetName = String(msg.targetName ?? "O'yinchi");
+          setChallengeNotice(`${targetName} taklifni rad etdi.`);
+          window.setTimeout(() => setChallengeNotice(null), 4000);
           return;
         }
         if (type === 'match_queued') {
@@ -521,9 +698,13 @@ export default function App() {
             setShowGameOverModal(true);
             const isWin = snap.result?.winner === snap.yourColor;
             chessSound.playGameEnd(isWin);
+            archiveOnlineRef.current?.(snap);
           }
           if (snap.status === 'PLAYING' && prevOnlineStatusRef.current === 'GAME_OVER') {
             setShowGameOverModal(false);
+            setLastEloDelta(null);
+            setPremove(null);
+            gameArchivedRef.current = false;
           }
           prevOnlineStatusRef.current = snap.status;
         }
@@ -547,6 +728,46 @@ export default function App() {
       wsRef.current?.close();
     };
   }, [clientId]);
+
+  // Keep server directory & WebSocket presence synced with authenticated user profile
+  useEffect(() => {
+    if (!currentUser?.uid) return;
+    registerPlayerOnServer(onlineSelfProfile).catch(() => {});
+    if (wsConnected) {
+      sendWs({
+        type: 'identify',
+        clientId,
+        uid: currentUser.uid,
+        profile: onlineSelfProfile,
+      });
+    }
+  }, [clientId, currentUser?.uid, onlineSelfProfile, sendWs, wsConnected]);
+
+  const handleQuickConnect = useCallback(
+    (tc: TimeControlId) => {
+      if (isOffline || !wsConnected) return;
+      setShowNewGameModal(false);
+      sendWs({
+        type: 'quick_connect',
+        timeControlId: tc,
+        profile: onlineSelfProfile,
+      });
+    },
+    [isOffline, onlineSelfProfile, sendWs, wsConnected]
+  );
+
+  const handleRespondChallenge = useCallback(
+    (challenge: IncomingChallenge, accept: boolean) => {
+      setIncomingChallenge(null);
+      sendWs({
+        type: 'respond_challenge',
+        challengeId: challenge.challengeId,
+        accept,
+        profile: onlineSelfProfile,
+      });
+    },
+    [onlineSelfProfile, sendWs]
+  );
 
   const timeControl = useMemo(
     () => TIME_CONTROLS.find((t) => t.id === timeControlId) ?? TIME_CONTROLS[0],
@@ -601,12 +822,140 @@ export default function App() {
     ]);
   }, []);
 
+  const persistArchivedMatch = useCallback(
+    (params: {
+      opponentName: string;
+      opponentRating: number;
+      playerColor: Color;
+      outcome: 'win' | 'loss' | 'draw';
+      reason: string;
+      opening: string;
+      tcId: TimeControlId;
+      mode: GameMode;
+      moveCount: number;
+      pgn: string;
+      applyElo: boolean;
+    }) => {
+      if (gameArchivedRef.current) return;
+      gameArchivedRef.current = true;
+
+      const baseRating = humanProfileRef.current.rating || 1500;
+      const delta = params.applyElo
+        ? calculateEloDelta(baseRating, params.opponentRating, params.outcome)
+        : 0;
+      setLastEloDelta(delta);
+
+      if (params.applyElo && delta !== 0) {
+        const nextRating = Math.min(3500, Math.max(100, baseRating + delta));
+        setCurrentUser((prev) => {
+          const base = prev ?? WHITE_PLAYER_DEFAULT;
+          const updated = { ...base, rating: nextRating };
+          syncLeaderboardProfile(updated).catch(() => {});
+          return updated;
+        });
+        savePlayerRating(nextRating).catch(() => {});
+      }
+
+      const id = `g_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const localRecord: SavedGameRecord = {
+        id,
+        userId: humanProfileRef.current.uid || clientId,
+        opponentName: params.opponentName,
+        opponentRating: params.opponentRating,
+        playerColor: params.playerColor,
+        result: params.outcome,
+        reason: params.reason,
+        opening: params.opening,
+        timeControlId: params.tcId,
+        mode: params.mode,
+        moveCount: params.moveCount,
+        eloDelta: delta,
+        pgn: params.pgn,
+        createdAt: new Date().toISOString(),
+      };
+
+      setSavedGames((prev) => {
+        const next = [localRecord, ...prev].slice(0, 40);
+        try {
+          localStorage.setItem('crownboard_saved_games', JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+
+      saveSavedGame({
+        id,
+        opponentName: params.opponentName,
+        opponentRating: params.opponentRating,
+        playerColor: params.playerColor,
+        result: params.outcome,
+        reason: params.reason,
+        opening: params.opening,
+        timeControlId: params.tcId,
+        mode: params.mode,
+        moveCount: params.moveCount,
+        eloDelta: delta,
+        pgn: params.pgn,
+      }).catch(() => {});
+
+      // Daily missions progress
+      updateMissions((prev) => ({
+        ...prev,
+        matchesPlayed: prev.matchesPlayed + 1,
+        matchesWon: params.outcome === 'win' ? prev.matchesWon + 1 : prev.matchesWon,
+      }));
+
+      // Achievements checks
+      if (params.outcome === 'win') {
+        unlockAchievement('first_win');
+        if (params.reason === 'checkmate') unlockAchievement('checkmate_artist');
+      }
+      if (params.tcId === 'blitz_3' || params.tcId === 'blitz_5' || params.tcId === 'bullet_1') {
+        unlockAchievement('blitz_warrior');
+      }
+      if (settings.pieceStyle && settings.pieceStyle !== 'classic') {
+        unlockAchievement('ornate_collector');
+      }
+    },
+    [clientId, settings.pieceStyle, unlockAchievement, updateMissions]
+  );
+
+  archiveOnlineRef.current = (snap: OnlineRoomSnapshot) => {
+    if (!snap.result || snap.yourColor === 'spectator') return;
+    const pColor = snap.yourColor;
+    const opp = pColor === 'w' ? snap.black : snap.white;
+    const outcome: 'win' | 'loss' | 'draw' =
+      snap.result.winner === 'draw' ? 'draw' : snap.result.winner === pColor ? 'win' : 'loss';
+    const pairs: string[] = [];
+    for (let i = 0; i < snap.moves.length; i += 2) {
+      const num = Math.floor(i / 2) + 1;
+      const w = snap.moves[i]?.san ?? '';
+      const b = snap.moves[i + 1]?.san ? ` ${snap.moves[i + 1].san}` : '';
+      pairs.push(`${num}. ${w}${b}`);
+    }
+    persistArchivedMatch({
+      opponentName: opp?.name ?? 'Online Opponent',
+      opponentRating: opp?.rating ?? 1500,
+      playerColor: pColor,
+      outcome,
+      reason: snap.result.reason,
+      opening: detectOpening(snap.moves.map((m) => m.san)),
+      tcId: snap.timeControlId,
+      mode: 'online',
+      moveCount: snap.moves.length,
+      pgn: pairs.join(' '),
+      applyElo: true,
+    });
+  };
+
   const finishLocalGame = useCallback(
-    (result: GameResult) => {
+    (result: GameResult, movesOverride?: MoveRecord[]) => {
       setGameStatus('GAME_OVER');
       setGameResult(result);
       setShowGameOverModal(true);
       setIsBotThinking(false);
+      setPremove(null);
       const isHumanWin = gameMode === 'bot' ? result.winner === humanColor : result.winner !== 'draw';
       chessSound.playGameEnd(isHumanWin);
       appendChat({
@@ -614,8 +963,62 @@ export default function App() {
         authorName: 'System',
         text: `Game over · ${result.summary}`,
       });
+
+      const outcome: 'win' | 'loss' | 'draw' =
+        result.winner === 'draw'
+          ? 'draw'
+          : gameMode === 'bot'
+          ? result.winner === humanColor
+            ? 'win'
+            : 'loss'
+          : result.winner === 'w'
+          ? 'win'
+          : 'loss';
+
+      const opp =
+        gameMode === 'bot'
+          ? customOpponent ?? BLACK_BOT_PROFILES[difficulty]
+          : LOCAL_BLACK_PLAYER;
+
+      const finalMoves = movesOverride ?? moves;
+      const pairs: string[] = [];
+      for (let i = 0; i < finalMoves.length; i += 2) {
+        const num = Math.floor(i / 2) + 1;
+        const w = finalMoves[i]?.san ?? '';
+        const b = finalMoves[i + 1]?.san ? ` ${finalMoves[i + 1].san}` : '';
+        pairs.push(`${num}. ${w}${b}`);
+      }
+      const finalPgn = movesOverride ? pairs.join(' ') : currentPgn;
+      const finalOpening = movesOverride
+        ? detectOpening(finalMoves.map((m) => m.san))
+        : openingName;
+
+      persistArchivedMatch({
+        opponentName: opp.name,
+        opponentRating: opp.rating,
+        playerColor: humanColor,
+        outcome,
+        reason: result.reason,
+        opening: finalOpening,
+        tcId: timeControlId,
+        mode: gameMode,
+        moveCount: finalMoves.length,
+        pgn: finalPgn,
+        applyElo: gameMode === 'bot',
+      });
     },
-    [appendChat, gameMode, humanColor]
+    [
+      appendChat,
+      currentPgn,
+      customOpponent,
+      difficulty,
+      gameMode,
+      humanColor,
+      moves,
+      openingName,
+      persistArchivedMatch,
+      timeControlId,
+    ]
   );
 
   const startLocalOrBotMatch = useCallback(
@@ -652,7 +1055,19 @@ export default function App() {
       setTimeControlId(config.timeControlId);
       setGameMode(config.mode);
       setDifficulty(config.difficulty);
-      setCustomOpponent(config.opponentOverride ?? null);
+      const resolvedOpponent =
+        config.opponentOverride ??
+        (config.mode === 'bot'
+          ? pickRandomOpponent(config.difficulty, lastBotNameRef.current)
+          : LOCAL_BLACK_PLAYER);
+
+      if (config.mode === 'bot') {
+        lastBotNameRef.current = resolvedOpponent.name;
+        setCustomOpponent(resolvedOpponent);
+      } else {
+        setCustomOpponent(null);
+      }
+
       setHumanColor(config.playerColor);
       setFlipped(config.mode === 'bot' && config.playerColor === 'b');
       setWhiteTenths(tc.initialSeconds * 10);
@@ -663,16 +1078,15 @@ export default function App() {
       setShowNewGameModal(false);
       setIsBotThinking(false);
       setHintMove(null);
+      setPremove(null);
+      setLastEloDelta(null);
+      gameArchivedRef.current = false;
       setActiveSection('play');
       setInMatch(true);
       lastLowTickWhiteRef.current = -1;
       lastLowTickBlackRef.current = -1;
 
       chessSound.playGameStart();
-
-      const resolvedOpponent =
-        config.opponentOverride ??
-        (config.mode === 'bot' ? BLACK_BOT_PROFILES[config.difficulty] : LOCAL_BLACK_PLAYER);
 
       if (!config.skipVsIntro) {
         setVsIntroData({
@@ -773,58 +1187,71 @@ export default function App() {
         chessSound.playMove();
       }
 
+      const updatedMoves = [...moves, newRecord];
       setFen(nextFen);
-      setMoves((prev) => {
-        const updated = [...prev, newRecord];
-        setViewPly(updated.length);
-        return updated;
-      });
+      setMoves(updatedMoves);
+      setViewPly(updatedMoves.length);
       setHintMove(null);
 
       if (isCheckmate) {
-        finishLocalGame({
-          winner: moveResult.color,
-          reason: 'checkmate',
-          summary: `${moveResult.color === 'w' ? 'White' : 'Black'} wins by checkmate`,
-        });
+        finishLocalGame(
+          {
+            winner: moveResult.color,
+            reason: 'checkmate',
+            summary: `${moveResult.color === 'w' ? 'White' : 'Black'} wins by checkmate`,
+          },
+          updatedMoves
+        );
         return true;
       }
       if (game.isStalemate()) {
-        finishLocalGame({
-          winner: 'draw',
-          reason: 'stalemate',
-          summary: 'Draw by stalemate',
-        });
+        finishLocalGame(
+          {
+            winner: 'draw',
+            reason: 'stalemate',
+            summary: 'Draw by stalemate',
+          },
+          updatedMoves
+        );
         return true;
       }
       if (game.isThreefoldRepetition()) {
-        finishLocalGame({
-          winner: 'draw',
-          reason: 'repetition',
-          summary: 'Draw by threefold repetition',
-        });
+        finishLocalGame(
+          {
+            winner: 'draw',
+            reason: 'repetition',
+            summary: 'Draw by threefold repetition',
+          },
+          updatedMoves
+        );
         return true;
       }
       if (game.isInsufficientMaterial()) {
-        finishLocalGame({
-          winner: 'draw',
-          reason: 'insufficient',
-          summary: 'Draw by insufficient material',
-        });
+        finishLocalGame(
+          {
+            winner: 'draw',
+            reason: 'insufficient',
+            summary: 'Draw by insufficient material',
+          },
+          updatedMoves
+        );
         return true;
       }
       if (game.isDrawByFiftyMoves()) {
-        finishLocalGame({
-          winner: 'draw',
-          reason: 'fifty_moves',
-          summary: 'Draw by 50-move rule',
-        });
+        finishLocalGame(
+          {
+            winner: 'draw',
+            reason: 'fifty_moves',
+            summary: 'Draw by 50-move rule',
+          },
+          updatedMoves
+        );
         return true;
       }
 
       return true;
     },
-    [activeTurn, fen, finishLocalGame, gameMode, gameStatus, moves.length, onlineRoom, sendWs]
+    [activeTurn, fen, finishLocalGame, gameMode, gameStatus, moves, onlineRoom, sendWs]
   );
 
   // Bot move trigger
@@ -850,6 +1277,30 @@ export default function App() {
       }
     };
   }, [activeTurn, difficulty, executeMove, fen, gameMode, gameStatus, humanColor]);
+
+  // Auto-fire queued premove when turn returns to the player
+  useEffect(() => {
+    if (!premove || gameStatus !== 'PLAYING' || viewPly !== moves.length) return;
+    const myColor =
+      gameMode === 'online'
+        ? onlineRoom?.yourColor === 'spectator'
+          ? null
+          : onlineRoom?.yourColor
+        : gameMode === 'bot'
+        ? humanColor
+        : null;
+    if (!myColor || activeTurn !== myColor) return;
+
+    const timer = window.setTimeout(() => {
+      const ok = executeMove(premove.from, premove.to, 'q');
+      if (!ok) {
+        chessSound.playPremove();
+      }
+      setPremove(null);
+    }, 60);
+
+    return () => window.clearTimeout(timer);
+  }, [activeTurn, executeMove, gameMode, gameStatus, humanColor, moves.length, onlineRoom?.yourColor, premove, viewPly]);
 
   // Countdown Clocks (smooth 100ms UI tick; authoritative timeout handled by server in online mode)
   useEffect(() => {
@@ -1040,6 +1491,8 @@ export default function App() {
       sendWs({ type: 'leave_room', code: onlineRoom.code });
       setOnlineRoom(null);
     }
+    sendWs({ type: 'logout' });
+    setIncomingChallenge(null);
     setBearerToken(null);
     setCurrentUser(null);
     setInMatch(false);
@@ -1058,13 +1511,19 @@ export default function App() {
         rating: friend.rating,
         country: friend.country,
         countryName: friend.countryName,
-        avatarUrl: '/src/assets/images/avatar_grandmaster_1796818611564.jpg',
+        avatarUrl: friend.avatarUrl,
         isBot: true,
       },
     });
   };
 
   const handleSendChat = (text: string) => {
+    const stickerSet = new Set(['❄️', '👏', '🔥', '👑', '🤔', '⚡', '🤝', 'GG!']);
+    if (stickerSet.has(text)) {
+      setFloatingReaction(text);
+      window.setTimeout(() => setFloatingReaction((cur) => (cur === text ? null : cur)), 1400);
+    }
+
     if (gameMode === 'online' && onlineRoom) {
       sendWs({ type: 'chat', code: onlineRoom.code, text });
       return;
@@ -1220,68 +1679,119 @@ export default function App() {
     }
   }, [activeSection]);
 
+  useEffect(() => {
+    if (puzzleStreak >= 3) {
+      unlockAchievement('puzzle_solver');
+    }
+  }, [puzzleStreak, unlockAchievement]);
+
+  const activePlayerColor: Color =
+    gameMode === 'online' && onlineRoom && onlineRoom.yourColor !== 'spectator'
+      ? onlineRoom.yourColor
+      : humanColor;
+  const isMyTurnNow = gameMode === 'local' ? true : activeTurn === activePlayerColor;
+
+  const isSnowOn = settings.snowEnabled !== false;
+
   if (!authReady && !isOffline) {
     return (
-      <div className="min-h-screen ios-backdrop flex items-center justify-center p-6 text-[#161816] dark:text-[#f2f4f0]">
-        <div className="ios-glass rounded-2xl px-6 py-4 text-sm font-semibold">
-          {settings.language === 'uz' ? 'Yuklanmoqda...' : 'Loading CrownBoard...'}
+      <>
+        <SnowfallOverlay enabled={isSnowOn} isDark={isDark} />
+        {isSnowOn && <FrozenFrameEdges variant="viewport" isDark={isDark} />}
+        <div className="min-h-screen ios-backdrop flex items-center justify-center p-6">
+          <div className="relative flex flex-col items-center animate-[logoBreath_1.8s_ease-in-out_infinite]">
+            <div
+              className="absolute -inset-5 rounded-[36px] bg-[#7dd3fc]/28 blur-2xl"
+              aria-hidden="true"
+            />
+            <div className="relative p-3 rounded-[28px] ios-glass ice-rim">
+              <FrozenFrameEdges variant="card" isDark={isDark} />
+              <svg
+                viewBox="0 0 96 96"
+                className="w-20 h-20 sm:w-24 sm:h-24 drop-shadow-[0_10px_24px_rgba(129,182,76,0.38)]"
+                aria-label="CrownBoard Logo"
+              >
+                <rect width="96" height="96" rx="22" fill="#81b64c" />
+                <path
+                  d="M48 18c-6.4 0-11.5 4.8-11.5 11 0 3.7 1.8 7 4.6 9-6.1 3.1-9.2 9.5-7.8 16.1.6 3.3 2.5 6.1 5 8.1-7.6 3.3-12.8 10.3-14.2 17.8h47.8c-1.4-7.5-6.6-14.5-14.2-17.8 2.5-2 4.4-4.8 5-8.1 1.4-6.6-1.7-13-7.8-16.1 2.8-2 4.6-5.3 4.6-9 0-6.2-5.1-11-11.5-11z"
+                  fill="#192110"
+                />
+              </svg>
+            </div>
+          </div>
         </div>
-      </div>
+      </>
     );
   }
 
   if (!hasEnteredPlatform && !splashDone) {
     return (
-      <SplashIntro
-        language={settings.language}
-        durationMs={4000}
-        onComplete={() => setSplashDone(true)}
-      />
+      <>
+        <SnowfallOverlay enabled={isSnowOn} isDark={isDark} />
+        {isSnowOn && <FrozenFrameEdges variant="viewport" isDark={isDark} />}
+        <SplashIntro
+          language={settings.language}
+          durationMs={4000}
+          onComplete={() => setSplashDone(true)}
+        />
+      </>
     );
   }
 
   if (!hasEnteredPlatform) {
     return (
-      <LoginGate
-        language={settings.language}
-        onChangeLanguage={(lang) =>
-          setSettings((prev) => ({ ...prev, language: lang }))
-        }
-        isDark={isDark}
-        onToggleTheme={() => setIsDark((d) => !d)}
-        isOnline={!isOffline}
-        onSuccess={({ profile, bearerToken, offlineBotOnly, needsOnboarding: needOnboard }) => {
-          setCurrentUser(profile);
-          setBearerToken(bearerToken ?? null);
-          setNeedsOnboarding(Boolean(needOnboard) && !offlineBotOnly);
-          setHasEnteredPlatform(true);
-          setActiveSection('play');
-          setInMatch(false);
-          if (offlineBotOnly) {
-            setGameMode('bot');
+      <>
+        <SnowfallOverlay enabled={isSnowOn} isDark={isDark} />
+        {isSnowOn && <FrozenFrameEdges variant="viewport" isDark={isDark} />}
+        <LoginGate
+          language={settings.language}
+          onChangeLanguage={(lang) =>
+            setSettings((prev) => ({ ...prev, language: lang }))
           }
-        }}
-      />
+          isDark={isDark}
+          onToggleTheme={() => setIsDark((d) => !d)}
+          isOnline={!isOffline}
+          onSuccess={({ profile, bearerToken, offlineBotOnly, needsOnboarding: needOnboard }) => {
+            setCurrentUser(profile);
+            setBearerToken(bearerToken ?? null);
+            setNeedsOnboarding(Boolean(needOnboard) && !offlineBotOnly);
+            setHasEnteredPlatform(true);
+            setActiveSection('play');
+            setInMatch(false);
+            if (offlineBotOnly) {
+              setGameMode('bot');
+            }
+          }}
+        />
+      </>
     );
   }
 
   if (needsOnboarding && currentUser) {
     return (
-      <OnboardingWizard
-        language={settings.language}
-        initialProfile={currentUser}
-        onComplete={(updatedProfile) => {
-          setCurrentUser(updatedProfile);
-          setNeedsOnboarding(false);
-          setActiveSection('play');
-          setInMatch(false);
-        }}
-      />
+      <>
+        <SnowfallOverlay enabled={isSnowOn} isDark={isDark} />
+        {isSnowOn && <FrozenFrameEdges variant="viewport" isDark={isDark} />}
+        <OnboardingWizard
+          language={settings.language}
+          initialProfile={currentUser}
+          onComplete={(updatedProfile) => {
+            setCurrentUser(updatedProfile);
+            setNeedsOnboarding(false);
+            setActiveSection('play');
+            setInMatch(false);
+            syncLeaderboardProfile(updatedProfile).catch(() => {});
+            registerPlayerOnServer(updatedProfile).catch(() => {});
+          }}
+        />
+      </>
     );
   }
 
   return (
     <PieceStyleProvider styleId={settings.pieceStyle || 'roman'}>
+      <SnowfallOverlay enabled={isSnowOn} isDark={isDark} />
+      {isSnowOn && <FrozenFrameEdges variant="viewport" isDark={isDark} />}
       <div className="min-h-screen app-shell-canvas text-[#161816] dark:text-[#f2f4f0] transition-colors flex flex-col">
         <TopHeaderBar
           onSelectSection={(sec) => {
@@ -1293,15 +1803,27 @@ export default function App() {
           language={settings.language}
           currentUser={humanProfile}
           puzzleStreak={puzzleStreak}
+          snowEnabled={isSnowOn}
+          onToggleSnow={() =>
+            setSettings((prev) => ({
+              ...prev,
+              snowEnabled: prev.snowEnabled === false,
+            }))
+          }
           onOpenSettings={() => setShowSettingsModal(true)}
           onOpenPremium={() => setShowPremiumModal(true)}
           onOpenMessages={() => setShowMessagesModal(true)}
         />
 
-        <main className="flex-1 w-full max-w-[1160px] mx-auto px-3 sm:px-6 pt-4 pb-20">
+        <main className="flex-1 w-full max-w-[1160px] mx-auto px-2.5 sm:px-6 pt-3 sm:pt-4 pb-24">
             {onlineError && (
               <div className="mb-3 px-4 py-2.5 rounded-2xl ios-glass border-[#dc2626]/40 text-xs font-medium text-[#b91c1c] dark:text-[#fca5a5]">
                 {onlineError}
+              </div>
+            )}
+            {challengeNotice && (
+              <div className="mb-3 px-4 py-2.5 rounded-2xl ios-glass border-[#81b64c]/45 text-xs font-semibold text-[#3f6b18] dark:text-[#9ee05c]">
+                {challengeNotice}
               </div>
             )}
 
@@ -1319,9 +1841,10 @@ export default function App() {
                 onSelectBoardTheme={(boardTheme: BoardThemeId) =>
                   setSettings((prev) => ({ ...prev, boardTheme }))
                 }
-                onSelectPieceStyle={(pieceStyle: PieceStyleId) =>
-                  setSettings((prev) => ({ ...prev, pieceStyle }))
-                }
+                onSelectPieceStyle={(pieceStyle: PieceStyleId) => {
+                  setSettings((prev) => ({ ...prev, pieceStyle }));
+                  if (pieceStyle !== 'classic') unlockAchievement('ornate_collector');
+                }}
                 onStartBotMatch={(cfg) =>
                   startLocalOrBotMatch({
                     timeControlId: cfg.timeControlId,
@@ -1343,14 +1866,22 @@ export default function App() {
                 onJoinOnlineRoom={handleJoinFriendRoomCode}
                 onOpenOnlineModal={() => setShowNewGameModal(true)}
                 onNavigateSection={(sec) => setActiveSection(sec)}
+                onOpenTournaments={() => setShowTournamentsModal(true)}
+                onOpenHistory={() => setShowHistoryModal(true)}
+                onOpenPuzzleRush={() => setShowPuzzleRushModal(true)}
+                onOpenMissions={() => setShowMissionsModal(true)}
+                onOpenClubs={() => setShowClubsModal(true)}
+                onOpenChessClock={() => setShowChessClockModal(true)}
+                frostCoins={dailyMissions.frostCoins}
+                onQuickConnect={handleQuickConnect}
               />
             )}
 
           {activeSection === 'play' && inMatch && (
-            <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_355px] xl:grid-cols-[minmax(0,1fr)_385px] gap-4 lg:gap-5 items-center lg:items-stretch justify-center">
+            <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_355px] xl:grid-cols-[minmax(0,1fr)_385px] gap-3 sm:gap-4 lg:gap-5 items-center lg:items-stretch justify-center">
               {/* Centerpiece Chessboard + Top Utility Strip + Player Bars */}
               <section
-                className="w-full max-w-[620px] lg:max-w-[640px] mx-auto flex flex-col justify-center gap-2"
+                className="w-full max-w-[620px] lg:max-w-[640px] mx-auto flex flex-col justify-center gap-1.5 sm:gap-2"
                 aria-label="Chessboard arena"
               >
                 {isOffline && (
@@ -1449,11 +1980,11 @@ export default function App() {
 
                 <PlayerBar {...getPlayerProps(topColor)} />
 
-                <div className="flex items-stretch gap-2.5">
+                <div className="flex items-stretch gap-1.5 sm:gap-2.5">
                   {settings.showEvalBar && (
                     <EvalBar centipawns={evalCentipawns} flipped={flipped} />
                   )}
-                  <div className="flex-1">
+                  <div className="flex-1 relative">
                     <Chessboard
                       fen={displayedFen}
                       flipped={flipped}
@@ -1463,8 +1994,23 @@ export default function App() {
                       boardTheme={settings.boardTheme}
                       showCoordinates={settings.showCoordinates}
                       showLegalHints={settings.showLegalHints}
+                      enablePremoves={Boolean(settings.enablePremoves) && gameMode !== 'local'}
+                      playerColor={activePlayerColor}
+                      isPlayerTurn={isMyTurnNow}
+                      premove={premove}
+                      onSetPremove={(pm) => {
+                        setPremove(pm);
+                        if (pm) chessSound.playPremove();
+                      }}
                       onMove={executeMove}
                     />
+                    {floatingReaction && (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20">
+                        <div className="px-5 py-3 rounded-2xl ios-glass text-4xl font-display font-extrabold shadow-xl animate-bounce">
+                          {floatingReaction}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1521,13 +2067,25 @@ export default function App() {
             </div>
           )}
 
-          {activeSection === 'puzzles' && <PuzzlesView boardTheme={settings.boardTheme} />}
+          {activeSection === 'puzzles' && (
+            <PuzzlesView
+              boardTheme={settings.boardTheme}
+              onPuzzleSolved={() =>
+                updateMissions((prev) => ({
+                  ...prev,
+                  puzzlesSolved: prev.puzzlesSolved + 1,
+                }))
+              }
+              onOpenPuzzleRush={() => setShowPuzzleRushModal(true)}
+            />
+          )}
           {activeSection === 'learn' && <LearnView boardTheme={settings.boardTheme} />}
           {activeSection === 'watch' && (
             <WatchView
               boardTheme={settings.boardTheme}
               isOffline={isOffline}
               language={settings.language}
+              onSpectateRoom={handleJoinFriendRoomCode}
             />
           )}
           {activeSection === 'profile' && (
@@ -1556,6 +2114,8 @@ export default function App() {
               onOpenLeaderboard={() => setShowLeaderboardModal(true)}
               onOpenMessages={() => setShowMessagesModal(true)}
               onOpenPremium={() => setShowPremiumModal(true)}
+              onOpenHistory={() => setShowHistoryModal(true)}
+              unlockedAchievements={unlockedAchievements}
               onLogout={handleLogout}
             />
           )}
@@ -1580,6 +2140,12 @@ export default function App() {
               onOpenLeaderboard={() => setShowLeaderboardModal(true)}
               onOpenMessages={() => setShowMessagesModal(true)}
               onOpenPremium={() => setShowPremiumModal(true)}
+              onOpenHistory={() => setShowHistoryModal(true)}
+              onOpenTournaments={() => setShowTournamentsModal(true)}
+              onOpenPuzzleRush={() => setShowPuzzleRushModal(true)}
+              onOpenMissions={() => setShowMissionsModal(true)}
+              onOpenClubs={() => setShowClubsModal(true)}
+              onOpenChessClock={() => setShowChessClockModal(true)}
               onLoadFenToPlay={(customFen) =>
                 startLocalOrBotMatch({
                   timeControlId,
@@ -1604,6 +2170,7 @@ export default function App() {
 
       <NewGameModal
         isOpen={showNewGameModal}
+        language={settings.language}
         currentTimeControl={timeControlId}
         currentMode={gameMode}
         currentDifficulty={difficulty}
@@ -1636,6 +2203,13 @@ export default function App() {
           })
         }
         onCancelMatchmaking={() => sendWs({ type: 'cancel_match' })}
+        onQuickConnect={handleQuickConnect}
+      />
+
+      <IncomingChallengeToast
+        challenge={incomingChallenge}
+        language={settings.language}
+        onRespond={handleRespondChallenge}
       />
 
       <GameOverModal
@@ -1644,11 +2218,27 @@ export default function App() {
         totalMoves={moves.length}
         gameMode={gameMode}
         rematchCount={onlineRoom?.rematchCount ?? 0}
+        eloDelta={lastEloDelta ?? undefined}
+        newRating={humanProfile.rating}
+        language={settings.language}
         onPlayAgain={() => setShowNewGameModal(true)}
         onRematch={() =>
           onlineRoom && sendWs({ type: 'rematch', code: onlineRoom.code })
         }
         onReviewBoard={() => setShowGameOverModal(false)}
+        onAnalyzeGame={() => {
+          unlockAchievement('game_reviewer');
+          setReviewTarget({
+            title:
+              settings.language === 'uz'
+                ? 'O‘yin Tahlili (Game Review)'
+                : 'Game Review',
+            pgnOrSans: moves.map((m) => m.san),
+            opening: openingName,
+            resultLabel: gameResult?.summary,
+            eloDelta: lastEloDelta ?? undefined,
+          });
+        }}
       />
 
       <AuthModal
@@ -1669,6 +2259,8 @@ export default function App() {
         onOpenLeaderboard={() => setShowLeaderboardModal(true)}
         onOpenMessages={() => setShowMessagesModal(true)}
         onOpenPremium={() => setShowPremiumModal(true)}
+        onOpenHistory={() => setShowHistoryModal(true)}
+        onOpenTournaments={() => setShowTournamentsModal(true)}
       />
 
       <LeaderboardModal
@@ -1695,6 +2287,7 @@ export default function App() {
         clientId={clientId}
         onClose={() => setShowPremiumModal(false)}
         onActivatePremium={(plan) => {
+          unlockAchievement('diamond_royal');
           setCurrentUser((prev) => {
             const base = prev ?? WHITE_PLAYER_DEFAULT;
             const next: PlayerProfile = {
@@ -1707,6 +2300,119 @@ export default function App() {
           });
         }}
       />
+
+      <MatchHistoryModal
+        isOpen={showHistoryModal}
+        games={savedGames}
+        language={settings.language}
+        onClose={() => setShowHistoryModal(false)}
+        onReviewGame={(g) => {
+          setShowHistoryModal(false);
+          unlockAchievement('game_reviewer');
+          setReviewTarget({
+            title: `vs ${g.opponentName} (${g.opponentRating})`,
+            pgnOrSans: g.pgn,
+            opening: g.opening,
+            resultLabel: g.reason,
+            eloDelta: g.eloDelta,
+          });
+        }}
+        onDeleteGame={(gameId) => {
+          setSavedGames((prev) => {
+            const next = prev.filter((g) => g.id !== gameId);
+            try {
+              localStorage.setItem('crownboard_saved_games', JSON.stringify(next));
+            } catch {
+              // ignore
+            }
+            return next;
+          });
+          deleteSavedGame(gameId).catch(() => {});
+        }}
+      />
+
+      <TournamentsModal
+        isOpen={showTournamentsModal}
+        player={humanProfile}
+        language={settings.language}
+        isOffline={isOffline}
+        onClose={() => setShowTournamentsModal(false)}
+        onJoinedTournament={() => unlockAchievement('tournament_player')}
+        onPlayTournamentMatch={(tcId) => {
+          startLocalOrBotMatch({
+            timeControlId: tcId,
+            mode: 'bot',
+            difficulty,
+            playerColor: 'w',
+          });
+        }}
+      />
+
+      <PuzzleRushModal
+        isOpen={showPuzzleRushModal}
+        boardTheme={settings.boardTheme}
+        language={settings.language}
+        onClose={() => setShowPuzzleRushModal(false)}
+        onPuzzleSolved={() =>
+          updateMissions((prev) => ({
+            ...prev,
+            puzzlesSolved: prev.puzzlesSolved + 1,
+          }))
+        }
+        onRushCompleted={() =>
+          updateMissions((prev) => ({
+            ...prev,
+            rushPlayed: prev.rushPlayed + 1,
+          }))
+        }
+      />
+
+      <DailyMissionsModal
+        isOpen={showMissionsModal}
+        missions={dailyMissions}
+        language={settings.language}
+        onClose={() => setShowMissionsModal(false)}
+        onClaimReward={(missionId, coins) => {
+          updateMissions((prev) => {
+            if (prev.claimedIds.includes(missionId)) return prev;
+            return {
+              ...prev,
+              claimedIds: [...prev.claimedIds, missionId],
+              frostCoins: prev.frostCoins + coins,
+            };
+          });
+          chessSound.playGameEnd(true);
+        }}
+      />
+
+      <ClubsModal
+        isOpen={showClubsModal}
+        player={humanProfile}
+        clientId={clientId}
+        language={settings.language}
+        isOffline={isOffline}
+        onClose={() => setShowClubsModal(false)}
+      />
+
+      <ChessClockModal
+        isOpen={showChessClockModal}
+        language={settings.language}
+        onClose={() => setShowChessClockModal(false)}
+      />
+
+      {reviewTarget && (
+        <GameReviewModal
+          isOpen={true}
+          title={reviewTarget.title}
+          pgnOrSans={reviewTarget.pgnOrSans}
+          opening={reviewTarget.opening}
+          resultLabel={reviewTarget.resultLabel}
+          eloDelta={reviewTarget.eloDelta}
+          boardTheme={settings.boardTheme}
+          language={settings.language}
+          onClose={() => setReviewTarget(null)}
+        />
+      )}
 
       {vsIntroData && (
         <MatchVsIntro

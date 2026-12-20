@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { Gem, MessageSquare, Trophy, X } from 'lucide-react';
+import { Gem, History, MessageSquare, Swords, Trophy, Volume2, X } from 'lucide-react';
 import {
   APP_THEMES,
   BOARD_THEMES,
   PIECE_STYLES,
+  SOUND_PACKS,
   type AppSettings,
   type CountryCode,
   type PlayerProfile,
 } from '../types/chess';
+import { chessSound } from '../utils/sound';
 import { ChessPiece } from './ChessPiece';
 
 interface AuthModalProps {
@@ -148,6 +150,8 @@ interface SettingsModalProps {
   onOpenLeaderboard: () => void;
   onOpenMessages: () => void;
   onOpenPremium: () => void;
+  onOpenHistory?: () => void;
+  onOpenTournaments?: () => void;
 }
 
 export function SettingsModal({
@@ -162,6 +166,8 @@ export function SettingsModal({
   onOpenLeaderboard,
   onOpenMessages,
   onOpenPremium,
+  onOpenHistory,
+  onOpenTournaments,
 }: SettingsModalProps) {
   if (!isOpen) return null;
   const isUz = settings.language === 'uz';
@@ -238,6 +244,37 @@ export function SettingsModal({
                 <span className="text-xs font-bold">Diamond</span>
               </button>
             </div>
+
+            {(onOpenHistory || onOpenTournaments) && (
+              <div className="grid grid-cols-2 gap-2 mt-2">
+                {onOpenHistory && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenHistory();
+                    }}
+                    className="px-3 py-2.5 rounded-2xl ios-glass-subtle hover:bg-white/60 dark:hover:bg-white/[0.1] flex items-center justify-center gap-2 text-xs font-bold cursor-pointer"
+                  >
+                    <History className="w-4 h-4 text-[#81b64c]" />
+                    <span>{isUz ? 'O‘yinlar arxivi' : 'Match Archive'}</span>
+                  </button>
+                )}
+                {onOpenTournaments && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenTournaments();
+                    }}
+                    className="px-3 py-2.5 rounded-2xl ios-glass-subtle hover:bg-white/60 dark:hover:bg-white/[0.1] flex items-center justify-center gap-2 text-xs font-bold cursor-pointer"
+                  >
+                    <Swords className="w-4 h-4 text-[#eab308]" />
+                    <span>{isUz ? 'Arena turnirlar' : 'Tournaments'}</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Chess Piece Styles (Roman & Ornate Carved Sets) */}
@@ -378,19 +415,72 @@ export function SettingsModal({
             </div>
           </div>
 
+          {/* Sound Packs */}
+          <div className="pt-3 border-t border-black/[0.06] dark:border-white/[0.08] space-y-2">
+            <div className="font-medium flex items-center gap-1.5">
+              <Volume2 className="w-4 h-4 text-[#81b64c]" />
+              <span>{isUz ? 'Ovoz paketi' : 'Sound Pack'}</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {SOUND_PACKS.map((pack) => {
+                const active = (settings.soundPack ?? 'wood') === pack.id;
+                return (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    onClick={() => {
+                      chessSound.setSoundPack(pack.id);
+                      chessSound.playMove();
+                      onUpdateSettings({ ...settings, soundPack: pack.id });
+                    }}
+                    className={`px-2.5 py-2 rounded-xl border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap truncate ${
+                      active
+                        ? 'bg-[#81b64c]/20 border-[#81b64c]'
+                        : 'ios-glass-subtle hover:bg-white/60 dark:hover:bg-white/[0.1]'
+                    }`}
+                  >
+                    {isUz ? pack.nameUz : pack.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Toggle Rows */}
           {[
             {
               label: isUz ? 'Qorong‘i rejim' : 'Dark Theme',
-              desc: isUz ? 'iOS 26 shaffof tungi oyna' : 'iOS 26 frosted obsidian glass',
+              desc: isUz ? 'iOS 26 shaffof qishki tungi oyna' : 'Frosted arctic glass dark mode',
               checked: isDark,
               onToggle: onToggleTheme,
             },
             {
+              label: isUz ? 'Qor yog‘ishi effekti' : 'Winter Snowfall',
+              desc: isUz ? 'Ekranda sekin tushuvchi qor parchalari' : 'Gentle falling snow across the app',
+              checked: settings.snowEnabled !== false,
+              onToggle: () =>
+                onUpdateSettings({
+                  ...settings,
+                  snowEnabled: settings.snowEnabled === false,
+                }),
+            },
+            {
               label: isUz ? 'Tovush effektlari' : 'Sound Effects',
-              desc: isUz ? 'Yurish va urish ovozlari' : 'Wooden taps for moves and captures',
+              desc: isUz ? 'Yurish va urish ovozlari' : 'Audio cues for moves and captures',
               checked: !isMuted,
               onToggle: onToggleMute,
+            },
+            {
+              label: isUz ? 'Oldindan yurish (Premove)' : 'Enable Premoves',
+              desc: isUz
+                ? 'Raqib navbatida yurishni rejalashtirish'
+                : 'Queue your next move while waiting',
+              checked: Boolean(settings.enablePremoves),
+              onToggle: () =>
+                onUpdateSettings({
+                  ...settings,
+                  enablePremoves: !settings.enablePremoves,
+                }),
             },
             {
               label: isUz ? 'Katak koordinatalari' : 'Board Coordinates',

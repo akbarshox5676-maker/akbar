@@ -1,20 +1,69 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="uz" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0b1523" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="robots" content="index, follow" />
     <title>CrownBoard Chess — Online Rapid &amp; Blitz Arena</title>
     <meta
       name="description"
-      content="Sleek dark-mode online chess arena with interactive 8x8 board, legal move validation, drag-and-drop pieces, move notation, live clocks, and synthesized audio."
+      content="Play chess online in real time with friends or bots. Solve daily puzzles, join Blitz &amp; Rapid arenas, and track ratings on CrownBoard Chess."
     />
+    <meta
+      name="keywords"
+      content="chess, online chess, shaxmat, onlayn shaxmat, blitz chess, rapid chess, chess puzzles, crownboard"
+    />
+    <meta property="og:site_name" content="CrownBoard Chess" />
     <meta property="og:title" content="CrownBoard Chess — Online Rapid &amp; Blitz Arena" />
     <meta
       property="og:description"
-      content="Sleek dark-mode online chess arena with interactive 8x8 board, legal move validation, drag-and-drop pieces, move notation, live clocks, and synthesized audio."
+      content="Play chess online in real time with friends or bots. Solve daily puzzles, join Blitz &amp; Rapid arenas, and track ratings on CrownBoard Chess."
     />
     <meta property="og:type" content="website" />
+    <meta property="og:image" content="/src/assets/images/login_chess_players_1796824975795.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="CrownBoard Chess — Online Rapid &amp; Blitz Arena" />
+    <meta
+      name="twitter:description"
+      content="Play chess online in real time with friends or bots. Solve daily puzzles, join Blitz &amp; Rapid arenas, and track ratings on CrownBoard Chess."
+    />
+    <meta name="twitter:image" content="/src/assets/images/login_chess_players_1796824975795.jpg" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "CrownBoard Chess",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "All",
+        "inLanguage": ["uz", "en"],
+        "description": "Play chess online in real time with friends or bots. Solve daily puzzles, join Blitz & Rapid arenas, and track ratings on CrownBoard Chess.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        }
+      }
+    </script>
+    <script>
+      (function () {
+        var canonicalUrl = window.location.origin + window.location.pathname;
+        if (!document.querySelector('link[rel="canonical"]')) {
+          var link = document.createElement('link');
+          link.rel = 'canonical';
+          link.href = canonicalUrl;
+          document.head.appendChild(link);
+        }
+        if (!document.querySelector('meta[property="og:url"]')) {
+          var ogUrl = document.createElement('meta');
+          ogUrl.setAttribute('property', 'og:url');
+          ogUrl.content = canonicalUrl;
+          document.head.appendChild(ogUrl);
+        }
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

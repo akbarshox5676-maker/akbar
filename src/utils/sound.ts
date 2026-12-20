@@ -1,12 +1,19 @@
+import type { SoundPackId } from '../types/chess';
+
 class ChessSoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private soundPack: SoundPackId = 'wood';
 
   constructor() {
     try {
       const saved = localStorage.getItem('crownboard_muted');
       if (saved === 'true') {
         this.muted = true;
+      }
+      const savedPack = localStorage.getItem('crownboard_sound_pack') as SoundPackId | null;
+      if (savedPack === 'wood' || savedPack === 'marble' || savedPack === 'minimal') {
+        this.soundPack = savedPack;
       }
     } catch {
       // ignore storage errors
@@ -42,6 +49,19 @@ class ChessSoundEngine {
     }
   }
 
+  public getSoundPack(): SoundPackId {
+    return this.soundPack;
+  }
+
+  public setSoundPack(pack: SoundPackId): void {
+    this.soundPack = pack;
+    try {
+      localStorage.setItem('crownboard_sound_pack', pack);
+    } catch {
+      // ignore
+    }
+  }
+
   private playWoodTap(freqStart: number, freqEnd: number, duration: number, gainPeak: number, delay = 0) {
     const ctx = this.getContext();
     if (!ctx) return;
@@ -51,12 +71,27 @@ class ChessSoundEngine {
     const gain = ctx.createGain();
     const filter = ctx.createBiquadFilter();
 
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(freqStart, now);
-    osc.frequency.exponentialRampToValueAtTime(freqEnd, now + duration);
-
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(950, now);
+    if (this.soundPack === 'marble') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freqStart * 2.15, now);
+      osc.frequency.exponentialRampToValueAtTime(freqEnd * 1.45, now + duration * 0.72);
+      filter.type = 'bandpass';
+      filter.frequency.setValueAtTime(1650, now);
+      filter.Q.setValueAtTime(2.4, now);
+    } else if (this.soundPack === 'minimal') {
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freqStart * 1.2, now);
+      osc.frequency.exponentialRampToValueAtTime(freqEnd * 1.1, now + duration * 0.65);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(620, now);
+      gainPeak *= 0.6;
+    } else {
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freqStart, now);
+      osc.frequency.exponentialRampToValueAtTime(freqEnd, now + duration);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(950, now);
+    }
 
     gain.gain.setValueAtTime(0.001, now);
     gain.gain.linearRampToValueAtTime(gainPeak, now + 0.006);
@@ -72,6 +107,10 @@ class ChessSoundEngine {
 
   public playMove(): void {
     this.playWoodTap(210, 95, 0.065, 0.28);
+  }
+
+  public playPremove(): void {
+    this.playWoodTap(320, 240, 0.045, 0.14);
   }
 
   public playCapture(): void {

@@ -1,4 +1,4 @@
-import type { BotDifficulty, CountryCode, TimeControlId } from '../types/chess';
+import type { BotDifficulty, CountryCode, PlayerProfile, TimeControlId } from '../types/chess';
 
 export interface ChessPuzzle {
   id: string;
@@ -46,6 +46,78 @@ export const PUZZLES: ChessPuzzle[] = [
     fen: '3r2k1/5ppp/8/8/3B4/8/5PPP/3Q2K1 w - - 0 1',
     solutionSans: ['Qg4'],
     hint: 'Threaten checkmate on g7 while attacking along the open lines.',
+  },
+  {
+    id: 'puz-5',
+    title: 'Back-Rank Capture',
+    theme: 'Mate in 1',
+    rating: 880,
+    fen: 'r5k1/5ppp/8/8/8/5Q2/5PPP/6K1 w - - 0 1',
+    solutionSans: ['Qxa8#'],
+    hint: 'Capture the undefended rook on a8 with checkmate.',
+  },
+  {
+    id: 'puz-6',
+    title: 'Winter Corridor',
+    theme: 'Mate in 1',
+    rating: 920,
+    fen: '4r1k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1',
+    solutionSans: ['Rxe8#'],
+    hint: 'The Black rook on e8 is undefended.',
+  },
+  {
+    id: 'puz-7',
+    title: 'Queen Corridor',
+    theme: 'Mate in 1',
+    rating: 860,
+    fen: '6k1/5ppp/8/8/8/6Q1/5PPP/6K1 w - - 0 1',
+    solutionSans: ['Qb8#'],
+    hint: 'Slide the queen to the back rank with checkmate.',
+  },
+  {
+    id: 'puz-8',
+    title: 'Frost Battery',
+    theme: 'Tactical Threat',
+    rating: 1050,
+    fen: '6k1/5ppp/4b3/8/8/8/5QPP/4R1K1 w - - 0 1',
+    solutionSans: ['Qa7'],
+    hint: 'Threaten the back rank and put pressure on the bishop.',
+  },
+  {
+    id: 'puz-9',
+    title: 'Deflection Trap',
+    theme: 'Tactical Deflection',
+    rating: 1180,
+    fen: '5rk1/5ppp/8/8/8/5Q2/5PPP/4R1K1 w - - 0 1',
+    solutionSans: ['Re8'],
+    hint: 'Deflect the defender along the 8th rank.',
+  },
+  {
+    id: 'puz-10',
+    title: 'Twin Rooks Net',
+    theme: 'Mate in 1',
+    rating: 940,
+    fen: '6k1/5ppp/8/8/8/8/R4PPP/4R1K1 w - - 0 1',
+    solutionSans: ['Ra8#'],
+    hint: 'Deliver a back-rank checkmate with the rook.',
+  },
+  {
+    id: 'puz-11',
+    title: 'Glacier Battery',
+    theme: 'Tactical Threat',
+    rating: 990,
+    fen: '6k1/5pp1/6p1/8/8/2B5/5QPP/6K1 w - - 0 1',
+    solutionSans: ['Qd4'],
+    hint: 'Build a lethal battery targeting g7.',
+  },
+  {
+    id: 'puz-12',
+    title: 'Royal File Mate',
+    theme: 'Mate in 1',
+    rating: 910,
+    fen: '6k1/5ppp/8/8/8/1Q6/5PPP/5RK1 w - - 0 1',
+    solutionSans: ['Qb8#'],
+    hint: 'Deliver checkmate on the back rank with your queen.',
   },
 ];
 
@@ -216,30 +288,162 @@ export interface SocialFriend {
   status: string;
   difficulty: BotDifficulty;
   preferredTime: TimeControlId;
+  avatarUrl: string;
+}
+
+const AVATAR_NORDIC = '/src/assets/images/avatar_opponent_nordic_1797668473922.jpg';
+const AVATAR_UZBEK = '/src/assets/images/avatar_opponent_uzbek_1797668475964.jpg';
+const AVATAR_VETERAN = '/src/assets/images/avatar_opponent_veteran_1797668474849.jpg';
+const AVATAR_GM = '/src/assets/images/avatar_grandmaster_1796818611564.jpg';
+const AVATAR_CHALLENGER = '/src/assets/images/avatar_challenger_1796818611891.jpg';
+
+export const OPPONENT_ROSTER: Record<BotDifficulty, PlayerProfile[]> = {
+  casual: [
+    {
+      name: 'Lukas Lind',
+      rating: 850,
+      country: 'NO',
+      countryName: 'Norway',
+      avatarUrl: AVATAR_NORDIC,
+      isBot: true,
+    },
+    {
+      name: 'Dilnoza Karimova',
+      rating: 920,
+      country: 'UZ',
+      countryName: 'Uzbekistan',
+      avatarUrl: AVATAR_UZBEK,
+      isBot: true,
+    },
+    {
+      name: 'Oliver Grant',
+      rating: 980,
+      country: 'GB',
+      countryName: 'United Kingdom',
+      avatarUrl: AVATAR_CHALLENGER,
+      isBot: true,
+    },
+    {
+      name: 'Sardor Alimov',
+      rating: 1050,
+      country: 'UZ',
+      countryName: 'Uzbekistan',
+      avatarUrl: AVATAR_GM,
+      isBot: true,
+    },
+  ],
+  club: [
+    {
+      name: 'Madina Rustamova',
+      title: 'FM',
+      rating: 1480,
+      country: 'UZ',
+      countryName: 'Uzbekistan',
+      avatarUrl: AVATAR_UZBEK,
+      isBot: true,
+    },
+    {
+      name: 'Henrik Solberg',
+      title: 'NM',
+      rating: 1520,
+      country: 'NO',
+      countryName: 'Norway',
+      avatarUrl: AVATAR_NORDIC,
+      isBot: true,
+    },
+    {
+      name: 'Thomas Weber',
+      title: 'FM',
+      rating: 1610,
+      country: 'DE',
+      countryName: 'Germany',
+      avatarUrl: AVATAR_VETERAN,
+      isBot: true,
+    },
+    {
+      name: 'Arjun Mehta',
+      title: 'FM',
+      rating: 1690,
+      country: 'IN',
+      countryName: 'India',
+      avatarUrl: AVATAR_CHALLENGER,
+      isBot: true,
+    },
+  ],
+  master: [
+    {
+      name: 'Viktor Novak',
+      title: 'GM',
+      rating: 2140,
+      country: 'CZ',
+      countryName: 'Czechia',
+      avatarUrl: AVATAR_VETERAN,
+      isBot: true,
+    },
+    {
+      name: 'Nodira Yusupova',
+      title: 'IM',
+      rating: 2080,
+      country: 'UZ',
+      countryName: 'Uzbekistan',
+      avatarUrl: AVATAR_UZBEK,
+      isBot: true,
+    },
+    {
+      name: 'Mikkel Dahl',
+      title: 'GM',
+      rating: 2210,
+      country: 'NO',
+      countryName: 'Norway',
+      avatarUrl: AVATAR_NORDIC,
+      isBot: true,
+    },
+    {
+      name: 'Julian Moreau',
+      title: 'IM',
+      rating: 2165,
+      country: 'FR',
+      countryName: 'France',
+      avatarUrl: AVATAR_GM,
+      isBot: true,
+    },
+  ],
+};
+
+export function pickRandomOpponent(
+  difficulty: BotDifficulty,
+  excludeName?: string
+): PlayerProfile {
+  const pool = OPPONENT_ROSTER[difficulty] ?? OPPONENT_ROSTER.club;
+  const filtered = excludeName ? pool.filter((p) => p.name !== excludeName) : pool;
+  const candidates = filtered.length > 0 ? filtered : pool;
+  return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
 export const SOCIAL_FRIENDS: SocialFriend[] = [
   {
     id: 'fr-1',
+    name: 'Madina Rustamova',
+    title: 'FM',
+    rating: 1845,
+    country: 'UZ',
+    countryName: 'Uzbekistan',
+    status: 'Available for 10 min Rapid',
+    difficulty: 'club',
+    preferredTime: 'rapid_10',
+    avatarUrl: AVATAR_UZBEK,
+  },
+  {
+    id: 'fr-2',
     name: 'Viktor Novak',
     title: 'GM',
     rating: 2140,
     country: 'CZ',
     countryName: 'Czechia',
-    status: 'Available for 10 min Rapid',
-    difficulty: 'master',
-    preferredTime: 'rapid_10',
-  },
-  {
-    id: 'fr-2',
-    name: 'Nodirbek Karimov',
-    title: 'IM',
-    rating: 1965,
-    country: 'UZ',
-    countryName: 'Uzbekistan',
     status: 'Available for 3 min Blitz',
-    difficulty: 'club',
+    difficulty: 'master',
     preferredTime: 'blitz_3',
+    avatarUrl: AVATAR_VETERAN,
   },
   {
     id: 'fr-3',
@@ -250,16 +454,18 @@ export const SOCIAL_FRIENDS: SocialFriend[] = [
     status: 'Available for Casual Rapid',
     difficulty: 'casual',
     preferredTime: 'rapid_10',
+    avatarUrl: AVATAR_NORDIC,
   },
   {
     id: 'fr-4',
     name: 'Arjun Mehta',
     title: 'FM',
-    rating: 1840,
+    rating: 1790,
     country: 'IN',
     countryName: 'India',
     status: 'Available for 5 min Blitz',
     difficulty: 'club',
     preferredTime: 'blitz_5',
+    avatarUrl: AVATAR_CHALLENGER,
   },
 ];

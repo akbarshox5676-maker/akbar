@@ -17,9 +17,12 @@ import {
   createUserWithEmailAndPassword,
   facebookProvider,
   googleProvider,
+  registerPlayerOnServer,
+  sendEmailVerification,
   signInWithEmailAndPassword,
   signInWithPopup,
   syncFirebaseUserProfile,
+  syncLeaderboardProfile,
   updateProfile,
 } from '../firebase';
 import type { Language, PlayerProfile } from '../types/chess';
@@ -136,6 +139,7 @@ export function LoginGate({
         if (displayName) {
           await updateProfile(cred.user, { displayName });
         }
+        sendEmailVerification(cred.user).catch(() => {});
         const profile = await syncFirebaseUserProfile(cred.user.uid, {
           displayName,
           email: cred.user.email,
@@ -143,6 +147,8 @@ export function LoginGate({
           provider: 'email',
           emailVerified: cred.user.emailVerified,
         });
+        syncLeaderboardProfile(profile).catch(() => {});
+        registerPlayerOnServer(profile).catch(() => {});
         onSuccess({ profile, needsOnboarding: true });
       } else {
         const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
@@ -153,6 +159,8 @@ export function LoginGate({
           provider: 'email',
           emailVerified: cred.user.emailVerified,
         });
+        syncLeaderboardProfile(profile).catch(() => {});
+        registerPlayerOnServer(profile).catch(() => {});
         onSuccess({ profile, needsOnboarding: false });
       }
     } catch (err) {
@@ -253,6 +261,8 @@ export function LoginGate({
         provider: providerKey,
         emailVerified: cred.user.emailVerified,
       });
+      syncLeaderboardProfile(profile).catch(() => {});
+      registerPlayerOnServer(profile).catch(() => {});
       onSuccess({
         profile,
         needsOnboarding: !profile.onboardingCompleted,

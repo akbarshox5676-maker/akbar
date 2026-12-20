@@ -48,21 +48,21 @@ export function PlayerBar({
 
   if (!player) {
     return (
-      <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-2xl ios-glass-subtle w-full">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-black/[0.06] dark:bg-white/[0.08] border border-dashed border-black/20 dark:border-white/20 flex items-center justify-center text-xs font-bold text-[#6e736d] dark:text-[#949a93]">
+      <div className="flex items-center justify-between gap-2 sm:gap-3 py-1.5 px-2.5 sm:py-2 sm:px-3 rounded-2xl ios-glass-subtle w-full">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-black/[0.06] dark:bg-white/[0.08] border border-dashed border-black/20 dark:border-white/20 flex items-center justify-center text-xs font-bold text-[#6e736d] dark:text-[#949a93] shrink-0">
             ?
           </div>
-          <div>
-            <div className="text-sm font-semibold text-[#3c403b] dark:text-[#c7ccc6]">
+          <div className="min-w-0">
+            <div className="text-xs sm:text-sm font-semibold text-[#3c403b] dark:text-[#c7ccc6] truncate">
               {waitingLabel || 'Waiting for opponent...'}
             </div>
-            <div className="text-xs text-[#6e736d] dark:text-[#8d948c]">
+            <div className="text-[11px] sm:text-xs text-[#6e736d] dark:text-[#8d948c]">
               {color === 'w' ? 'White seat open' : 'Black seat open'}
             </div>
           </div>
         </div>
-        <div className="px-3.5 py-2 rounded-xl ios-glass-subtle font-mono-tabular text-lg font-bold text-[#6e736d] dark:text-[#8d948c]">
+        <div className="px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl ios-glass-subtle font-mono-tabular text-base sm:text-lg font-bold text-[#6e736d] dark:text-[#8d948c] shrink-0">
           {formatClock(timeTenths)}
         </div>
       </div>
@@ -77,10 +77,10 @@ export function PlayerBar({
     .toUpperCase();
 
   return (
-    <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-2xl ios-glass-subtle w-full">
+    <div className="flex items-center justify-between gap-2 sm:gap-3 py-1.5 px-2.5 sm:py-2 sm:px-3 rounded-2xl ios-glass-subtle w-full">
       {/* Player identity + captured pieces */}
-      <div className="flex items-center gap-3 min-w-0">
-        <div className="relative w-10 h-10 rounded-xl overflow-hidden bg-black/10 dark:bg-white/10 border border-white/40 dark:border-white/15 shrink-0">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+        <div className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-xl overflow-hidden bg-black/10 dark:bg-white/10 border border-white/40 dark:border-white/15 shrink-0">
           {!imgError ? (
             <img
               src={player.avatarUrl}
@@ -97,18 +97,18 @@ export function PlayerBar({
         </div>
 
         <div className="min-w-0 flex flex-col justify-center">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             {player.title && (
-              <span className="text-xs font-bold tracking-tight text-[#c43e3e] shrink-0">
+              <span className="text-[11px] sm:text-xs font-bold tracking-tight text-[#c43e3e] shrink-0">
                 {player.title}
               </span>
             )}
-            <span className="text-sm font-semibold text-[#161816] dark:text-[#f2f4f0] truncate">
+            <span className="text-xs sm:text-sm font-semibold text-[#161816] dark:text-[#f2f4f0] truncate">
               {player.name}
             </span>
             <CountryFlag code={player.country} label={player.countryName} />
-            <span className="text-xs font-mono-tabular text-[#5e625d] dark:text-[#9ea49e] shrink-0">
-              · {player.rating}
+            <span className="text-[11px] sm:text-xs font-mono-tabular text-[#5e625d] dark:text-[#9ea49e] shrink-0">
+              {player.rating}
             </span>
           </div>
 
@@ -151,7 +151,7 @@ export function PlayerBar({
 
       {/* Countdown Clock */}
       <div
-        className={`flex items-center gap-2 px-3.5 py-2 rounded-xl font-mono-tabular text-lg sm:text-xl font-bold tracking-tight transition-all duration-150 shrink-0 border ${
+        className={`flex items-center gap-1.5 sm:gap-2 px-2.5 py-1.5 sm:px-3.5 sm:py-2 rounded-xl font-mono-tabular text-base sm:text-xl font-bold tracking-tight transition-all duration-150 shrink-0 border ${
           isFlagged
             ? 'bg-[#7f1d1d] text-white border-[#ef4444]/40'
             : isActiveTurn && isGameRunning && isLowTime
@@ -163,7 +163,7 @@ export function PlayerBar({
         aria-label={`${player.name} clock ${formatClock(timeTenths)}`}
       >
         <Clock
-          className={`w-4 h-4 shrink-0 ${
+          className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${
             isActiveTurn && isGameRunning
               ? isLowTime || isFlagged
                 ? 'text-white'

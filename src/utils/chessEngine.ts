@@ -1,5 +1,10 @@
 import { Chess, type Color, type Move, type PieceSymbol, type Square } from 'chess.js';
-import type { BotDifficulty } from '../types/chess';
+import type {
+  AnalyzedMoveItem,
+  BotDifficulty,
+  GameReviewReport,
+  MoveClassification,
+} from '../types/chess';
 
 const PIECE_VALUES: Record<PieceSymbol, number> = {
   p: 100,
@@ -324,4 +329,143 @@ export function detectOpening(sans: string[]): string {
 
 export function getTurnLabel(turn: Color): string {
   return turn === 'w' ? 'White to move' : 'Black to move';
+}
+
+export function calculateEloDelta(
+  playerRating: number,
+  opponentRating: number,
+  outcome: 'win' | 'loss' | 'draw',
+  kFactor = 24
+): number {
+  const actualScore = outcome === 'win' ? 1 : outcome === 'draw' ? 0.5 : 0;
+  const expectedScore = 1 / (1 + Math.pow(10, (opponentRating - playerRating) / 400));
+  const raw = Math.round(kFactor * (actualScore - expectedScore));
+  if (outcome === 'win') return Math.max(4, raw);
+  if (outcome === 'loss') return Math.min(-4, raw);
+  return raw;
+}
+
+function clampEval(cp: number): number {
+  return Math.max(-1200, Math.min(1200, cp));
+}
+
+function classifyLoss(cpLoss: number): MoveClassification {
+  if (cpLoss <= 18) return 'best';
+  if (cpLoss <= 45) return 'excellent';
+  if (cpLoss <= 95) return 'good';
+  if (cpLoss <= 190) return 'inaccuracy';
+  if (cpLoss <= 340) return 'mistake';
+  return 'blunder';
+}
+
+function accuracyFromLoss(cpLoss: number): number {
+  const clamped = Math.max(0, cpLoss);
+  const acc = 103.16 * Math.exp(-0.0042 * clamped) - 3.16;
+  return Math.max(0, Math.min(100, acc));
+}
+
+export function analyzeGameFromPgnOrSans(sans: string[]): GameReviewReport {
+  const replay = new Chess();
+  const analyzed: AnalyzedMoveItem[] = [];
+  const evalSeries: number[] = [clampEval(evaluateBoard(replay))];
+
+  const counts: GameReviewReport['counts'] = {
+    w: { best: 0, excellent: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
+    b: { best: 0, excellent: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
+  };
+
+  let wAccSum = 0;
+  let wCount = 0;
+  let bAccSum = 0;
+  let bCount = 0;
+
+  for (let i = 0; i < Math.min(sans.length, 160); i++) {
+    const san = sans[i];
+    const color = replay.turn();
+    const isWhite = color === 'w';
+    const evalBeforeRaw = evaluateBoard(replay);
+
+    const legal = orderMoves(replay.moves({ verbose: true }));
+    let bestScore = isWhite ? -Infinity : Infinity;
+    let bestSan: string | undefined;
+
+    const sampleLimit = Math.min(legal.length, 14);
+    for (let j = 0; j < sampleLimit; j++) {
+      const m = legal[j];
+      replay.move(m);
+      const s = minimax(replay, 0, -Infinity, Infinity, !isWhite);
+      replay.undo();
+      if (isWhite ? s > bestScore : s < bestScore) {
+        bestScore = s;
+        bestSan = m.san;
+      }
+    }
+
+    let played;
+    try {
+      played = replay.move(san);
+    } catch {
+      break;
+    }
+    if (!played) break;
+
+    const evalAfterRaw = minimax(replay, 0, -Infinity, Infinity, !isWhite);
+    const cpLoss = isWhite
+      ? Math.max(0, bestScore - evalAfterRaw)
+      : Math.max(0, evalAfterRaw - bestScore);
+
+    const safeLoss = Number.isFinite(cpLoss) ? Math.min(1200, Math.round(cpLoss)) : 0;
+    const classification =
+      bestSan && played.san === bestSan ? 'best' : classifyLoss(safeLoss);
+
+    counts[color][classification] += 1;
+
+    const moveAcc = accuracyFromLoss(safeLoss);
+    if (isWhite) {
+      wAccSum += moveAcc;
+      wCount += 1;
+    } else {
+      bAccSum += moveAcc;
+      bCount += 1;
+    }
+
+    evalSeries.push(clampEval(evalAfterRaw));
+
+    analyzed.push({
+      ply: i + 1,
+      moveNumber: Math.floor(i / 2) + 1,
+      color,
+      san: played.san,
+      fenAfter: replay.fen(),
+      evalBefore: clampEval(evalBeforeRaw),
+      evalAfter: clampEval(evalAfterRaw),
+      cpLoss: safeLoss,
+      classification,
+      bestSan: classification === 'best' ? undefined : bestSan,
+    });
+  }
+
+  return {
+    whiteAccuracy: wCount > 0 ? Math.round((wAccSum / wCount) * 10) / 10 : 100,
+    blackAccuracy: bCount > 0 ? Math.round((bAccSum / bCount) * 10) / 10 : 100,
+    evalSeries,
+    moves: analyzed,
+    counts,
+  };
+}
+
+export function extractSansFromPgn(pgn: string): string[] {
+  if (!pgn || !pgn.trim()) return [];
+  const c = new Chess();
+  try {
+    c.loadPgn(pgn);
+    return c.history();
+  } catch {
+    return pgn
+      .replace(/\{[^}]*\}/g, '')
+      .replace(/\d+\.(\.\.)?/g, '')
+      .trim()
+      .split(/\s+/)
+      .filter((tok) => tok && !['1-0', '0-1', '1/2-1/2', '*'].includes(tok));
+  }
 }

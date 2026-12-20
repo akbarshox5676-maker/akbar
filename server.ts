@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import fs from 'fs';
 import express from 'express';
 import http from 'http';
 import path from 'path';
@@ -11,8 +12,18 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const AUTH_SECRET = process.env.AUTH_SECRET || crypto.randomBytes(32).toString('hex');
+const DATA_DIR = path.resolve(__dirname, '.crownboard-data');
+const STORE_PATH = path.join(DATA_DIR, 'store.json');
+const DEFAULT_AVATAR = '/src/assets/images/avatar_challenger_1796818611891.jpg';
+const ALLOWED_TIME_CONTROLS = new Set<TimeControlId>([
+  'rapid_10',
+  'blitz_3',
+  'blitz_5',
+  'bullet_1',
+]);
 
 interface LocalAccountRecord {
+  uid: string;
   email: string;
   name: string;
   rating: number;
@@ -22,7 +33,205 @@ interface LocalAccountRecord {
   passwordHash: string;
 }
 
+interface RegisteredPlayerRecord {
+  uid: string;
+  name: string;
+  title?: 'GM' | 'IM' | 'FM' | 'NM';
+  rating: number;
+  country: string;
+  countryName: string;
+  avatarUrl: string;
+  isPremium?: boolean;
+  provider?: string;
+  lastSeenAt: number;
+}
+
+interface PendingChallenge {
+  id: string;
+  roomCode: string;
+  fromUid: string;
+  fromClientId: string;
+  fromName: string;
+  targetUid: string;
+  timeControlId: TimeControlId;
+  createdAt: number;
+}
+
+function safeId(value: unknown, maxLen = 128): string {
+  return String(value ?? '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_\-]/g, '')
+    .slice(0, maxLen);
+}
+
+function safeText(value: unknown, fallback: string, maxLen = 60): string {
+  const clean = String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+  return clean || fallback;
+}
+
+function safeRating(value: unknown, fallback = 1500): number {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(3500, Math.max(100, Math.round(n)));
+}
+
+function safeCountry(value: unknown): string {
+  const clean = String(value ?? 'UZ')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '')
+    .slice(0, 4);
+  return clean.length >= 2 ? clean : 'UZ';
+}
+
+function safeAvatarUrl(value: unknown): string {
+  const raw = String(value ?? '').trim().slice(0, 500);
+  if (
+    raw.startsWith('/src/assets/') ||
+    raw.startsWith('https://') ||
+    raw.startsWith('http://')
+  ) {
+    return raw;
+  }
+  return DEFAULT_AVATAR;
+}
+
+function safeTimeControl(value: unknown): TimeControlId {
+  const raw = String(value ?? 'rapid_10') as TimeControlId;
+  return ALLOWED_TIME_CONTROLS.has(raw) ? raw : 'rapid_10';
+}
+
+function stableUidForEmail(email: string): string {
+  return `usr_${crypto.createHash('sha256').update(email.toLowerCase()).digest('hex').slice(0, 20)}`;
+}
+
 const localAccounts = new Map<string, LocalAccountRecord>();
+const registeredPlayers = new Map<string, RegisteredPlayerRecord>();
+const pendingChallenges = new Map<string, PendingChallenge>();
+
+let saveStoreTimer: ReturnType<typeof setTimeout> | null = null;
+
+function loadPersistentStore() {
+  try {
+    if (!fs.existsSync(STORE_PATH)) return;
+    const raw = fs.readFileSync(STORE_PATH, 'utf8');
+    const parsed = JSON.parse(raw) as {
+      accounts?: LocalAccountRecord[];
+      players?: RegisteredPlayerRecord[];
+    };
+    if (Array.isArray(parsed.accounts)) {
+      for (const acc of parsed.accounts) {
+        if (acc?.email && acc?.salt && acc?.passwordHash) {
+          const email = String(acc.email).trim().toLowerCase();
+          localAccounts.set(email, {
+            ...acc,
+            email,
+            uid: acc.uid || stableUidForEmail(email),
+          });
+        }
+      }
+    }
+    if (Array.isArray(parsed.players)) {
+      for (const p of parsed.players) {
+        const uid = safeId(p?.uid);
+        if (uid && p?.name) {
+          registeredPlayers.set(uid, {
+            uid,
+            name: safeText(p.name, 'Player', 60),
+            title:
+              p.title === 'GM' || p.title === 'IM' || p.title === 'FM' || p.title === 'NM'
+                ? p.title
+                : undefined,
+            rating: safeRating(p.rating, 1500),
+            country: safeCountry(p.country),
+            countryName: safeText(p.countryName, 'Uzbekistan', 60),
+            avatarUrl: safeAvatarUrl(p.avatarUrl),
+            isPremium: Boolean(p.isPremium),
+            provider: p.provider ? safeText(p.provider, 'google', 24) : undefined,
+            lastSeenAt: Number(p.lastSeenAt) || Date.now(),
+          });
+        }
+      }
+    }
+  } catch {
+    // Start cleanly if store file is unreadable
+  }
+}
+
+function scheduleSaveStore() {
+  if (saveStoreTimer) return;
+  saveStoreTimer = setTimeout(() => {
+    saveStoreTimer = null;
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const payload = JSON.stringify(
+        {
+          accounts: Array.from(localAccounts.values()).slice(-500),
+          players: Array.from(registeredPlayers.values()).slice(-500),
+        },
+        null,
+        2
+      );
+      const tmpPath = `${STORE_PATH}.tmp`;
+      fs.writeFileSync(tmpPath, payload, 'utf8');
+      fs.renameSync(tmpPath, STORE_PATH);
+    } catch {
+      // Ignore disk persistence errors in read-only runtimes
+    }
+  }, 400);
+}
+
+function upsertRegisteredPlayer(input: {
+  uid?: unknown;
+  name?: unknown;
+  title?: unknown;
+  rating?: unknown;
+  country?: unknown;
+  countryName?: unknown;
+  avatarUrl?: unknown;
+  isPremium?: unknown;
+  provider?: unknown;
+}): RegisteredPlayerRecord | null {
+  const uid = safeId(input.uid);
+  if (!uid) return null;
+  const prev = registeredPlayers.get(uid);
+  const titleRaw = input.title;
+  const title =
+    titleRaw === 'GM' || titleRaw === 'IM' || titleRaw === 'FM' || titleRaw === 'NM'
+      ? titleRaw
+      : prev?.title;
+
+  const record: RegisteredPlayerRecord = {
+    uid,
+    name: safeText(input.name, prev?.name || 'Player', 60),
+    title,
+    rating: input.rating !== undefined ? safeRating(input.rating, prev?.rating || 1500) : prev?.rating || 1500,
+    country: input.country !== undefined ? safeCountry(input.country) : prev?.country || 'UZ',
+    countryName:
+      input.countryName !== undefined
+        ? safeText(input.countryName, prev?.countryName || 'Uzbekistan', 60)
+        : prev?.countryName || 'Uzbekistan',
+    avatarUrl:
+      input.avatarUrl !== undefined ? safeAvatarUrl(input.avatarUrl) : prev?.avatarUrl || DEFAULT_AVATAR,
+    isPremium: input.isPremium !== undefined ? Boolean(input.isPremium) : prev?.isPremium,
+    provider: input.provider !== undefined ? safeText(input.provider, 'google', 24) : prev?.provider,
+    lastSeenAt: Date.now(),
+  };
+
+  if (registeredPlayers.size >= 500 && !registeredPlayers.has(uid)) {
+    // Evict oldest offline record if cap reached
+    const oldest = Array.from(registeredPlayers.values()).sort(
+      (a, b) => a.lastSeenAt - b.lastSeenAt
+    )[0];
+    if (oldest) registeredPlayers.delete(oldest.uid);
+  }
+
+  registeredPlayers.set(uid, record);
+  scheduleSaveStore();
+  return record;
+}
+
+loadPersistentStore();
 
 function hashPassword(password: string, salt: string): string {
   return crypto.scryptSync(password, salt, 64).toString('hex');
@@ -134,6 +343,8 @@ interface RoomState {
 interface ClientSession {
   ws: WebSocket;
   clientId: string;
+  uid: string | null;
+  profile: Omit<PlayerSeat, 'clientId' | 'connected'> | null;
   roomCode: string | null;
 }
 
@@ -142,6 +353,7 @@ const sessions = new Map<WebSocket, ClientSession>();
 const matchmakingQueue: Array<{
   ws: WebSocket;
   clientId: string;
+  uid: string | null;
   timeControlId: TimeControlId;
   profile: Omit<PlayerSeat, 'clientId' | 'connected'>;
 }> = [];
@@ -185,6 +397,120 @@ function getPublicLobbies() {
   return list;
 }
 
+function getPlayersDirectory() {
+  const liveByUid = new Map<
+    string,
+    {
+      status: 'online' | 'waiting' | 'playing';
+      roomCode?: string;
+      timeControlId?: TimeControlId;
+      opponentName?: string;
+      lastSeenAt: number;
+    }
+  >();
+
+  for (const session of sessions.values()) {
+    if (!session.uid || session.ws.readyState !== WebSocket.OPEN) continue;
+    let status: 'online' | 'waiting' | 'playing' = 'online';
+    let roomCode: string | undefined;
+    let timeControlId: TimeControlId | undefined;
+    let opponentName: string | undefined;
+
+    if (session.roomCode) {
+      const room = rooms.get(session.roomCode);
+      if (room) {
+        roomCode = room.code;
+        timeControlId = room.timeControlId;
+        if (room.status === 'WAITING') {
+          status = 'waiting';
+        } else if (room.status === 'PLAYING') {
+          status = 'playing';
+          if (room.white?.clientId === session.clientId) {
+            opponentName = room.black?.name;
+          } else if (room.black?.clientId === session.clientId) {
+            opponentName = room.white?.name;
+          }
+        }
+      }
+    } else {
+      const queued = matchmakingQueue.find(
+        (q) => q.uid === session.uid || q.clientId === session.clientId
+      );
+      if (queued) {
+        status = 'waiting';
+        timeControlId = queued.timeControlId;
+      }
+    }
+
+    const prev = liveByUid.get(session.uid);
+    const rank = { playing: 3, waiting: 2, online: 1 };
+    if (!prev || rank[status] >= rank[prev.status]) {
+      liveByUid.set(session.uid, {
+        status,
+        roomCode,
+        timeControlId,
+        opponentName,
+        lastSeenAt: Date.now(),
+      });
+    }
+  }
+
+  const result: Array<{
+    uid: string;
+    name: string;
+    title?: 'GM' | 'IM' | 'FM' | 'NM';
+    rating: number;
+    country: string;
+    countryName: string;
+    avatarUrl: string;
+    isPremium?: boolean;
+    provider?: string;
+    status: 'online' | 'waiting' | 'playing' | 'offline';
+    roomCode?: string;
+    timeControlId?: TimeControlId;
+    opponentName?: string;
+    lastSeenAt: number;
+    isRegistered: boolean;
+  }> = [];
+
+  for (const rec of registeredPlayers.values()) {
+    const live = liveByUid.get(rec.uid);
+    result.push({
+      uid: rec.uid,
+      name: rec.name,
+      title: rec.title,
+      rating: rec.rating,
+      country: rec.country,
+      countryName: rec.countryName,
+      avatarUrl: rec.avatarUrl,
+      isPremium: rec.isPremium,
+      provider: rec.provider,
+      status: live?.status ?? 'offline',
+      roomCode: live?.roomCode,
+      timeControlId: live?.timeControlId,
+      opponentName: live?.opponentName,
+      lastSeenAt: live?.lastSeenAt ?? rec.lastSeenAt,
+      isRegistered: true,
+    });
+  }
+
+  const order: Record<'waiting' | 'online' | 'playing' | 'offline', number> = {
+    waiting: 0,
+    online: 1,
+    playing: 2,
+    offline: 3,
+  };
+
+  result.sort((a, b) => {
+    const diff = order[a.status] - order[b.status];
+    if (diff !== 0) return diff;
+    if (b.lastSeenAt !== a.lastSeenAt) return b.lastSeenAt - a.lastSeenAt;
+    return b.rating - a.rating;
+  });
+
+  return result.slice(0, 120);
+}
+
 function sendJson(ws: WebSocket, payload: unknown) {
   if (ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(payload));
@@ -198,6 +524,41 @@ function broadcastLobbies() {
       sendJson(session.ws, { type: 'lobby_list', rooms: lobbies });
     }
   }
+}
+
+function broadcastPlayers() {
+  // Registered player directory stays strictly internal on the server for matchmaking.
+}
+
+function findSessionsByUid(targetUid: string): ClientSession[] {
+  const matches: ClientSession[] = [];
+  for (const session of sessions.values()) {
+    if (session.uid === targetUid && session.ws.readyState === WebSocket.OPEN) {
+      matches.push(session);
+    }
+  }
+  return matches;
+}
+
+function buildSeatFromSession(
+  session: ClientSession,
+  rawProfile?: Omit<PlayerSeat, 'clientId' | 'connected'> | null
+): PlayerSeat {
+  const registered = session.uid ? registeredPlayers.get(session.uid) : undefined;
+  const source = rawProfile ?? session.profile;
+  return {
+    clientId: session.clientId,
+    name: safeText(source?.name, registered?.name || 'Player', 60),
+    title:
+      source?.title === 'GM' || source?.title === 'IM' || source?.title === 'FM' || source?.title === 'NM'
+        ? source.title
+        : registered?.title,
+    rating: safeRating(source?.rating, registered?.rating || 1500),
+    country: safeCountry(source?.country ?? registered?.country),
+    countryName: safeText(source?.countryName, registered?.countryName || 'Uzbekistan', 60),
+    avatarUrl: safeAvatarUrl(source?.avatarUrl ?? registered?.avatarUrl),
+    connected: true,
+  };
 }
 
 function getRoomPayloadForClient(room: RoomState, clientId: string) {
@@ -363,17 +724,82 @@ async function startServer() {
       ok: true,
       activeRooms: rooms.size,
       queuedPlayers: matchmakingQueue.length,
+      registeredPlayers: registeredPlayers.size,
     });
+  });
+
+  const getSiteOrigin = (req: express.Request): string => {
+    const envUrl = String(process.env.APP_URL ?? '').trim().replace(/\/+$/, '');
+    if (/^https?:\/\/[a-zA-Z0-9.\-:]+$/.test(envUrl)) {
+      return envUrl;
+    }
+    const protoRaw = String(req.headers['x-forwarded-proto'] ?? req.protocol ?? 'https')
+      .split(',')[0]
+      .trim()
+      .toLowerCase();
+    const proto = protoRaw === 'http' ? 'http' : 'https';
+    const hostRaw = String(req.headers['x-forwarded-host'] ?? req.headers.host ?? '')
+      .split(',')[0]
+      .trim();
+    const safeHost = /^[a-zA-Z0-9.\-:]+$/.test(hostRaw) ? hostRaw : 'localhost:3000';
+    return `${proto}://${safeHost}`;
+  };
+
+  app.get('/robots.txt', (req, res) => {
+    const origin = getSiteOrigin(req);
+    res
+      .type('text/plain')
+      .send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /ws\n\nSitemap: ${origin}/sitemap.xml\n`);
+  });
+
+  app.get('/sitemap.xml', (req, res) => {
+    const origin = getSiteOrigin(req);
+    const lastmod = new Date().toISOString().slice(0, 10);
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>${origin}/</loc>
+    <lastmod>${lastmod}</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>
+`;
+    res.type('application/xml').send(xml);
+  });
+
+  app.get('/google0664dbcd0f3d52f4.html', (_req, res) => {
+    res.type('text/html').send('google-site-verification: google0664dbcd0f3d52f4.html');
   });
 
   app.get('/api/rooms', (_req, res) => {
     res.json({ rooms: getPublicLobbies() });
   });
 
+  app.post('/api/players/register', (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const saved = upsertRegisteredPlayer({
+      uid: body?.uid,
+      name: body?.nickname ?? body?.name,
+      title: body?.title,
+      rating: body?.rating,
+      country: body?.country,
+      countryName: body?.countryName,
+      avatarUrl: body?.avatarUrl,
+      isPremium: body?.isPremium,
+      provider: body?.provider,
+    });
+    if (!saved) {
+      res.status(400).json({ error: 'Valid uid is required.' });
+      return;
+    }
+    res.json({ ok: true, player: saved });
+  });
+
   app.post('/api/auth/register', (req, res) => {
     const email = String(req.body?.email ?? '').trim().toLowerCase();
     const password = String(req.body?.password ?? '');
-    const name = String(req.body?.name ?? '').trim().slice(0, 60);
+    const name = safeText(req.body?.name, '', 60);
 
     if (!email.includes('@') || email.length < 5 || email.length > 180) {
       res.status(400).json({ error: 'Valid email is required.' });
@@ -391,8 +817,10 @@ async function startServer() {
     const salt = crypto.randomBytes(16).toString('hex');
     const passwordHash = hashPassword(password, salt);
     const displayName = name || email.split('@')[0];
+    const uid = stableUidForEmail(email);
 
     const record: LocalAccountRecord = {
+      uid,
       email,
       name: displayName,
       rating: 1500,
@@ -402,16 +830,29 @@ async function startServer() {
       passwordHash,
     };
     localAccounts.set(email, record);
+    upsertRegisteredPlayer({
+      uid,
+      name: displayName,
+      rating: record.rating,
+      country: record.country,
+      countryName: record.countryName,
+      avatarUrl: DEFAULT_AVATAR,
+      provider: 'email',
+    });
+    scheduleSaveStore();
+    broadcastPlayers();
 
     const token = createAuthToken(email);
     res.json({
       token,
       profile: {
+        uid: record.uid,
         name: record.name,
         rating: record.rating,
         country: record.country,
         countryName: record.countryName,
-        avatarUrl: '/src/assets/images/avatar_challenger_1796818611891.jpg',
+        provider: 'email',
+        avatarUrl: DEFAULT_AVATAR,
       },
     });
   });
@@ -434,15 +875,30 @@ async function startServer() {
       return;
     }
 
+    const uid = record.uid || stableUidForEmail(email);
+    record.uid = uid;
+    upsertRegisteredPlayer({
+      uid,
+      name: record.name,
+      rating: record.rating,
+      country: record.country,
+      countryName: record.countryName,
+      avatarUrl: DEFAULT_AVATAR,
+      provider: 'email',
+    });
+    broadcastPlayers();
+
     const token = createAuthToken(email);
     res.json({
       token,
       profile: {
+        uid,
         name: record.name,
         rating: record.rating,
         country: record.country,
         countryName: record.countryName,
-        avatarUrl: '/src/assets/images/avatar_challenger_1796818611891.jpg',
+        provider: 'email',
+        avatarUrl: DEFAULT_AVATAR,
       },
     });
   });
@@ -460,13 +916,16 @@ async function startServer() {
       res.status(404).json({ error: 'Account not found' });
       return;
     }
+    const uid = record.uid || stableUidForEmail(email);
     res.json({
       profile: {
+        uid,
         name: record.name,
         rating: record.rating,
         country: record.country,
         countryName: record.countryName,
-        avatarUrl: '/src/assets/images/avatar_challenger_1796818611891.jpg',
+        provider: 'email',
+        avatarUrl: DEFAULT_AVATAR,
       },
     });
   });
@@ -607,28 +1066,41 @@ async function startServer() {
 
   app.post('/api/leaderboard/sync', (req, res) => {
     const body = req.body as Record<string, unknown>;
-    const uid = String(body?.uid ?? '').trim().slice(0, 128);
-    const name = String(body?.name ?? '').trim().slice(0, 60);
+    const uid = safeId(body?.uid);
+    const name = safeText(body?.name, '', 60);
     if (!uid || !name) {
       res.status(400).json({ error: 'Invalid player payload' });
       return;
     }
-    const rating = Math.min(3500, Math.max(100, Number(body?.rating) || 1500));
+    const rating = safeRating(body?.rating, 1500);
     const prev = serverLeaderboard.get(uid);
+    const country = safeCountry(body?.country);
+    const countryName = safeText(body?.countryName, 'Uzbekistan', 60);
+    const avatarUrl = safeAvatarUrl(body?.avatarUrl);
+    const isPremium = Boolean(body?.isPremium);
+
     serverLeaderboard.set(uid, {
       uid,
       name,
       rating,
-      blitzRating: Math.min(3500, Math.max(100, Number(body?.blitzRating) || rating - 120)),
-      bulletRating: Math.min(3500, Math.max(100, Number(body?.bulletRating) || rating - 210)),
+      blitzRating: safeRating(body?.blitzRating, rating - 120),
+      bulletRating: safeRating(body?.bulletRating, rating - 210),
       wins: prev?.wins ?? Math.max(0, Number(body?.wins) || 12),
-      country: String(body?.country ?? 'UZ').slice(0, 4),
-      countryName: String(body?.countryName ?? 'Uzbekistan').slice(0, 60),
-      avatarUrl: String(
-        body?.avatarUrl ?? '/src/assets/images/avatar_challenger_1796818611891.jpg'
-      ).slice(0, 500),
-      isPremium: Boolean(body?.isPremium),
+      country,
+      countryName,
+      avatarUrl,
+      isPremium,
     });
+    upsertRegisteredPlayer({
+      uid,
+      name,
+      rating,
+      country,
+      countryName,
+      avatarUrl,
+      isPremium,
+    });
+    broadcastPlayers();
     const entries = Array.from(serverLeaderboard.values()).sort((a, b) => b.rating - a.rating);
     res.json({ entries });
   });
@@ -729,6 +1201,328 @@ async function startServer() {
       transactionId: `GPAY-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
       activatedAt: new Date().toISOString(),
     });
+  });
+
+  // Arena Tournaments Endpoints
+  const serverTournaments = [
+    {
+      id: 'arena_samarkand_blitz',
+      title: 'Samarkand Blitz Arena',
+      titleUz: 'Samarqand Blits Arenasi',
+      timeControlId: 'blitz_3',
+      formatLabel: '3+0 Blitz',
+      durationMinutes: 60,
+      playersCount: 148,
+      startsInLabel: 'Live now',
+      startsInLabelUz: 'Jonli davom etmoqda',
+      prizeLabel: 'Diamond Badge + 250 XP',
+      joinedIds: new Set<string>(),
+      standings: [
+        { name: 'NordicKing', score: 26, rating: 2640, country: 'NO' },
+        { name: 'TashkentBlitz', score: 22, rating: 2490, country: 'UZ' },
+        { name: 'PragueKnight', score: 19, rating: 2375, country: 'CZ' },
+      ],
+    },
+    {
+      id: 'arena_imperial_bullet',
+      title: 'Roman Bullet Sprint',
+      titleUz: 'Rim Bullet Turniri',
+      timeControlId: 'bullet_1',
+      formatLabel: '1+0 Bullet',
+      durationMinutes: 45,
+      playersCount: 94,
+      startsInLabel: 'Starts in 12m',
+      startsInLabelUz: '12 daqiqadan so‘ng',
+      prizeLabel: 'Speed Crown Trophy',
+      joinedIds: new Set<string>(),
+      standings: [
+        { name: 'HyperBulletUZ', score: 31, rating: 2520, country: 'UZ' },
+        { name: 'ParisGambit', score: 27, rating: 2410, country: 'FR' },
+        { name: 'DelhiTactics', score: 24, rating: 2390, country: 'IN' },
+      ],
+    },
+    {
+      id: 'arena_grandmaster_rapid',
+      title: 'Evening Rapid Championship',
+      titleUz: 'Kechki Rapid Chempionati',
+      timeControlId: 'rapid_10',
+      formatLabel: '10+0 Rapid',
+      durationMinutes: 90,
+      playersCount: 62,
+      startsInLabel: 'Starts in 35m',
+      startsInLabelUz: '35 daqiqadan so‘ng',
+      prizeLabel: 'Imperial Gold Frame',
+      joinedIds: new Set<string>(),
+      standings: [
+        { name: 'BerlinEndgame', score: 14, rating: 2450, country: 'DE' },
+        { name: 'LondonQueen', score: 12, rating: 2310, country: 'GB' },
+        { name: 'SilkRoadGM', score: 11, rating: 2285, country: 'UZ' },
+      ],
+    },
+  ];
+
+  const serializeTournaments = (userKey: string) =>
+    serverTournaments.map((t) => ({
+      id: t.id,
+      title: t.title,
+      titleUz: t.titleUz,
+      timeControlId: t.timeControlId,
+      formatLabel: t.formatLabel,
+      durationMinutes: t.durationMinutes,
+      playersCount: t.playersCount,
+      startsInLabel: t.startsInLabel,
+      startsInLabelUz: t.startsInLabelUz,
+      prizeLabel: t.prizeLabel,
+      joined: Boolean(userKey && t.joinedIds.has(userKey)),
+      standings: t.standings.slice(0, 6),
+    }));
+
+  app.get('/api/tournaments', (req, res) => {
+    const userKey = String(req.query.userId ?? '').trim().slice(0, 128);
+    res.json({ tournaments: serializeTournaments(userKey) });
+  });
+
+  app.post('/api/tournaments/:id/join', (req, res) => {
+    const tournamentId = String(req.params.id ?? '').trim();
+    const target = serverTournaments.find((t) => t.id === tournamentId);
+    if (!target) {
+      res.status(404).json({ error: 'Tournament not found.' });
+      return;
+    }
+
+    const body = req.body as Record<string, unknown>;
+    const userKey = String(body?.userId ?? 'guest').trim().slice(0, 128) || 'guest';
+    const name = String(body?.name ?? 'Player').trim().slice(0, 40) || 'Player';
+    const ratingNum = Number(body?.rating);
+    const rating = Number.isFinite(ratingNum)
+      ? Math.min(3500, Math.max(100, Math.round(ratingNum)))
+      : 1500;
+    const country = String(body?.country ?? 'UZ').trim().slice(0, 2).toUpperCase();
+
+    if (!target.joinedIds.has(userKey)) {
+      target.joinedIds.add(userKey);
+      target.playersCount += 1;
+      const alreadyListed = target.standings.some((s) => s.name === name);
+      if (!alreadyListed) {
+        target.standings.push({ name, score: 0, rating, country });
+        target.standings.sort((a, b) => b.score - a.score || b.rating - a.rating);
+      }
+    }
+
+    res.json({ ok: true, tournaments: serializeTournaments(userKey) });
+  });
+
+  // Live Spectator Mode endpoint (returns active multiplayer rooms)
+  app.get('/api/live-games', (_req, res) => {
+    const games = [];
+    for (const room of rooms.values()) {
+      if (room.status === 'PLAYING' || (room.isPublic && room.status === 'WAITING')) {
+        games.push({
+          code: room.code,
+          timeControlId: room.timeControlId,
+          whiteName: room.white?.name ?? 'Waiting...',
+          whiteRating: room.white?.rating ?? 1500,
+          blackName: room.black?.name ?? 'Waiting...',
+          blackRating: room.black?.rating ?? 1500,
+          moveCount: room.moves.length,
+          status: room.status,
+        });
+      }
+    }
+    res.json({ games });
+  });
+
+  // Chess Clubs API
+  interface ServerClub {
+    id: string;
+    name: string;
+    tag: string;
+    description: string;
+    descriptionUz: string;
+    country: string;
+    membersCount: number;
+    avgRating: number;
+    joinedIds: Set<string>;
+    messages: Array<{ id: string; authorName: string; text: string; timestamp: string }>;
+  }
+
+  const serverClubs: ServerClub[] = [
+    {
+      id: 'club-tashkent-frost',
+      name: 'Tashkent Winter Knights',
+      tag: 'TWK',
+      description: 'Uzbekistan community club for evening Blitz & Rapid arenas.',
+      descriptionUz: 'Kechki Blits va Rapid turnirlar uchun O‘zbekiston shaxmat klubi.',
+      country: 'UZ',
+      membersCount: 148,
+      avgRating: 1685,
+      joinedIds: new Set<string>(),
+      messages: [
+        {
+          id: 'cm-1',
+          authorName: 'Madina Rustamova',
+          text: 'Bugun soat 21:00 da qishki blits arena bor!',
+          timestamp: '19:40',
+        },
+        {
+          id: 'cm-2',
+          authorName: 'Sardor Alimov',
+          text: 'Kim 5 daqiqalik Rapid o‘ynaydi?',
+          timestamp: '20:05',
+        },
+      ],
+    },
+    {
+      id: 'club-nordic-glacier',
+      name: 'Nordic Ice Palace',
+      tag: 'NIP',
+      description: 'Classical strategy studies, endgame reviews, and weekend matches.',
+      descriptionUz: 'Klassik strategiya, endshpil tahlili va dam olish o‘yinlari klubi.',
+      country: 'NO',
+      membersCount: 94,
+      avgRating: 1810,
+      joinedIds: new Set<string>(),
+      messages: [
+        {
+          id: 'cm-3',
+          authorName: 'Henrik Solberg',
+          text: 'Welcome everyone to the winter season!',
+          timestamp: '18:15',
+        },
+      ],
+    },
+    {
+      id: 'club-royal-tactics',
+      name: 'Samarkand Tacticians',
+      tag: 'SMT',
+      description: 'Daily Puzzle Rush challenges and sharp tactical training.',
+      descriptionUz: 'Kunlik Puzzle Rush rekordlari va keskin taktik mashg‘ulotlar.',
+      country: 'UZ',
+      membersCount: 112,
+      avgRating: 1740,
+      joinedIds: new Set<string>(),
+      messages: [
+        {
+          id: 'cm-4',
+          authorName: 'Nodira Yusupova',
+          text: 'Puzzle Rush rekordim 9 ta bo‘ldi, kim o‘tib ketadi?',
+          timestamp: '17:52',
+        },
+      ],
+    },
+  ];
+
+  const serializeClubs = (userKey: string) =>
+    serverClubs.map((c) => ({
+      id: c.id,
+      name: c.name,
+      tag: c.tag,
+      description: c.description,
+      descriptionUz: c.descriptionUz,
+      country: c.country,
+      membersCount: c.membersCount,
+      avgRating: c.avgRating,
+      joined: Boolean(userKey && c.joinedIds.has(userKey)),
+      messages: c.messages.slice(-30),
+    }));
+
+  app.get('/api/clubs', (req, res) => {
+    const userKey = String(req.query.userId ?? '').trim().slice(0, 128);
+    res.json({ clubs: serializeClubs(userKey) });
+  });
+
+  app.post('/api/clubs', (req, res) => {
+    const body = req.body as Record<string, unknown>;
+    const userKey = String(body?.userId ?? 'guest').trim().slice(0, 128) || 'guest';
+    const name = String(body?.name ?? '').trim().slice(0, 48);
+    const description = String(body?.description ?? '').trim().slice(0, 140);
+    const authorName = String(body?.authorName ?? 'Player').trim().slice(0, 40) || 'Player';
+    const country = String(body?.country ?? 'UZ').trim().slice(0, 2).toUpperCase();
+    const rawRating = Number(body?.rating);
+    const rating = Number.isFinite(rawRating)
+      ? Math.min(3500, Math.max(100, Math.round(rawRating)))
+      : 1500;
+
+    if (name.length < 3) {
+      res.status(400).json({ error: 'Club name must be at least 3 characters.' });
+      return;
+    }
+
+    const tag = name
+      .split(/\s+/)
+      .map((w) => w[0] ?? '')
+      .join('')
+      .toUpperCase()
+      .slice(0, 4) || 'CLB';
+
+    const created: ServerClub = {
+      id: `club-${Date.now().toString(36)}`,
+      name,
+      tag,
+      description: description || 'Community chess club on CrownBoard.',
+      descriptionUz: description || 'CrownBoard shaxmat hamjamiyat klubi.',
+      country,
+      membersCount: 1,
+      avgRating: rating,
+      joinedIds: new Set([userKey]),
+      messages: [
+        {
+          id: `cm-${Date.now()}`,
+          authorName,
+          text: `${name} klubi ochildi! Xush kelibsiz!`,
+          timestamp: nowTimeStr(),
+        },
+      ],
+    };
+
+    serverClubs.unshift(created);
+    res.status(201).json({ ok: true, clubId: created.id, clubs: serializeClubs(userKey) });
+  });
+
+  app.post('/api/clubs/:id/join', (req, res) => {
+    const clubId = String(req.params.id ?? '').trim();
+    const target = serverClubs.find((c) => c.id === clubId);
+    if (!target) {
+      res.status(404).json({ error: 'Club not found.' });
+      return;
+    }
+    const body = req.body as Record<string, unknown>;
+    const userKey = String(body?.userId ?? 'guest').trim().slice(0, 128) || 'guest';
+
+    if (target.joinedIds.has(userKey)) {
+      target.joinedIds.delete(userKey);
+      target.membersCount = Math.max(1, target.membersCount - 1);
+    } else {
+      target.joinedIds.add(userKey);
+      target.membersCount += 1;
+    }
+    res.json({ ok: true, clubs: serializeClubs(userKey) });
+  });
+
+  app.post('/api/clubs/:id/messages', (req, res) => {
+    const clubId = String(req.params.id ?? '').trim();
+    const target = serverClubs.find((c) => c.id === clubId);
+    if (!target) {
+      res.status(404).json({ error: 'Club not found.' });
+      return;
+    }
+    const body = req.body as Record<string, unknown>;
+    const userKey = String(body?.userId ?? 'guest').trim().slice(0, 128) || 'guest';
+    const authorName = String(body?.authorName ?? 'Player').trim().slice(0, 40) || 'Player';
+    const text = String(body?.text ?? '').trim().slice(0, 260);
+    if (!text) {
+      res.status(400).json({ error: 'Message text required.' });
+      return;
+    }
+
+    target.messages.push({
+      id: `cm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      authorName,
+      text,
+      timestamp: nowTimeStr(),
+    });
+    if (target.messages.length > 60) target.messages.shift();
+    res.json({ ok: true, clubs: serializeClubs(userKey) });
   });
 
   app.get('/api/tv', async (_req, res) => {
@@ -902,7 +1696,11 @@ async function startServer() {
     const now = Date.now();
     for (const [code, room] of rooms.entries()) {
       if (room.status === 'PLAYING') {
+        const prevStatus = room.status;
         syncRoomClock(room);
+        if (room.status !== prevStatus) {
+          broadcastPlayers();
+        }
       }
       // Clean up stale empty rooms older than 2 hours
       const bothDisconnected =
@@ -911,12 +1709,20 @@ async function startServer() {
         rooms.delete(code);
       }
     }
+    // Expire stale pending player challenges after 45s
+    for (const [challengeId, ch] of pendingChallenges.entries()) {
+      if (now - ch.createdAt > 45000) {
+        pendingChallenges.delete(challengeId);
+      }
+    }
   }, 250);
 
   wss.on('connection', (ws) => {
     const session: ClientSession = {
       ws,
       clientId: '',
+      uid: null,
+      profile: null,
       roomCode: null,
     };
     sessions.set(ws, session);
@@ -931,21 +1737,448 @@ async function startServer() {
 
       const type = String(data.type ?? '');
 
-      if (type === 'hello') {
-        session.clientId = String(data.clientId ?? '');
+      if (type === 'hello' || type === 'identify') {
+        if (data.clientId) session.clientId = safeId(data.clientId, 128);
+        const incomingUid = safeId(data.uid);
+        const incomingProfile = data.profile as (Omit<PlayerSeat, 'clientId' | 'connected'> & { uid?: string; provider?: string; isPremium?: boolean }) | undefined;
+        const resolvedUid = incomingUid || safeId(incomingProfile?.uid);
+
+        if (incomingProfile) {
+          session.profile = {
+            name: safeText(incomingProfile.name, 'Player', 60),
+            title:
+              incomingProfile.title === 'GM' ||
+              incomingProfile.title === 'IM' ||
+              incomingProfile.title === 'FM' ||
+              incomingProfile.title === 'NM'
+                ? incomingProfile.title
+                : undefined,
+            rating: safeRating(incomingProfile.rating, 1500),
+            country: safeCountry(incomingProfile.country),
+            countryName: safeText(incomingProfile.countryName, 'Uzbekistan', 60),
+            avatarUrl: safeAvatarUrl(incomingProfile.avatarUrl),
+          };
+        }
+
+        if (resolvedUid) {
+          session.uid = resolvedUid;
+          upsertRegisteredPlayer({
+            uid: resolvedUid,
+            name: session.profile?.name ?? incomingProfile?.name,
+            title: session.profile?.title,
+            rating: session.profile?.rating,
+            country: session.profile?.country,
+            countryName: session.profile?.countryName,
+            avatarUrl: session.profile?.avatarUrl,
+            isPremium: incomingProfile?.isPremium,
+            provider: incomingProfile?.provider,
+          });
+        }
+
         sendJson(ws, { type: 'lobby_list', rooms: getPublicLobbies() });
         return;
       }
 
+      if (type === 'logout') {
+        removeFromQueue(ws);
+        leaveCurrentRoom(session);
+        session.uid = null;
+        session.profile = null;
+        broadcastPlayers();
+        return;
+      }
+
       if (!session.clientId && data.clientId) {
-        session.clientId = String(data.clientId);
+        session.clientId = safeId(data.clientId, 128);
+      }
+
+      if (type === 'challenge_player') {
+        const targetUid = safeId(data.targetUid);
+        const tc = safeTimeControl(data.timeControlId);
+        const preferredColor = (data.preferredColor as 'w' | 'b' | 'random') || 'random';
+        const profile = data.profile as (Omit<PlayerSeat, 'clientId' | 'connected'> & { uid?: string }) | undefined;
+
+        if (!targetUid || targetUid === session.uid) {
+          sendJson(ws, { type: 'error', message: "O'zingizga taklif yuborib bo'lmaydi." });
+          return;
+        }
+
+        const targetSessions = findSessionsByUid(targetUid);
+        const targetRecord = registeredPlayers.get(targetUid);
+        if (targetSessions.length === 0) {
+          sendJson(ws, {
+            type: 'error',
+            message: `${targetRecord?.name || "O'yinchi"} hozir oflayn.`,
+          });
+          return;
+        }
+
+        removeFromQueue(ws);
+        leaveCurrentRoom(session);
+
+        const fromUid = session.uid || safeId(profile?.uid) || session.clientId;
+        const challengerSeat = buildSeatFromSession(session, profile);
+        const room = createRoomRecord(tc, false);
+        const assignedColor: Color =
+          preferredColor === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : preferredColor;
+
+        if (assignedColor === 'w') room.white = challengerSeat;
+        else room.black = challengerSeat;
+
+        session.roomCode = room.code;
+        const challengeId = `ch_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+        const challenge: PendingChallenge = {
+          id: challengeId,
+          roomCode: room.code,
+          fromUid,
+          fromClientId: session.clientId,
+          fromName: challengerSeat.name,
+          targetUid,
+          timeControlId: tc,
+          createdAt: Date.now(),
+        };
+        pendingChallenges.set(challengeId, challenge);
+
+        sendJson(ws, getRoomPayloadForClient(room, session.clientId));
+        sendJson(ws, {
+          type: 'challenge_sent',
+          challengeId,
+          roomCode: room.code,
+          targetUid,
+          targetName: targetRecord?.name || 'Player',
+          timeControlId: tc,
+        });
+
+        for (const tSess of targetSessions) {
+          sendJson(tSess.ws, {
+            type: 'incoming_challenge',
+            challengeId,
+            roomCode: room.code,
+            from: challengerSeat,
+            timeControlId: tc,
+            createdAt: challenge.createdAt,
+          });
+        }
+
+        broadcastPlayers();
+        return;
+      }
+
+      if (type === 'cancel_challenge') {
+        const challengeId = safeId(data.challengeId, 64);
+        const ch = pendingChallenges.get(challengeId);
+        if (ch && ch.fromClientId === session.clientId) {
+          pendingChallenges.delete(challengeId);
+          for (const tSess of findSessionsByUid(ch.targetUid)) {
+            sendJson(tSess.ws, { type: 'challenge_cancelled', challengeId });
+          }
+        }
+        return;
+      }
+
+      if (type === 'respond_challenge') {
+        const challengeId = safeId(data.challengeId, 64);
+        const accept = Boolean(data.accept);
+        const ch = pendingChallenges.get(challengeId);
+        const profile = data.profile as Omit<PlayerSeat, 'clientId' | 'connected'> | undefined;
+
+        if (!ch) {
+          if (accept) {
+            sendJson(ws, { type: 'error', message: 'Taklif muddati tugagan.' });
+          }
+          return;
+        }
+
+        pendingChallenges.delete(challengeId);
+        const room = rooms.get(ch.roomCode);
+
+        if (!accept) {
+          if (room && !room.isPublic) {
+            for (const s of sessions.values()) {
+              if (s.clientId === ch.fromClientId && s.ws.readyState === WebSocket.OPEN) {
+                sendJson(s.ws, {
+                  type: 'challenge_declined',
+                  challengeId,
+                  targetName: profile?.name || registeredPlayers.get(ch.targetUid)?.name || 'Player',
+                });
+              }
+            }
+            if (room.status === 'WAITING' && room.moves.length === 0) {
+              rooms.delete(room.code);
+            }
+          }
+          broadcastPlayers();
+          return;
+        }
+
+        if (!room) {
+          sendJson(ws, { type: 'error', message: 'Xona yopilgan.' });
+          broadcastPlayers();
+          return;
+        }
+
+        removeFromQueue(ws);
+        leaveCurrentRoom(session);
+
+        const targetSeat = buildSeatFromSession(session, profile);
+        if (!room.white) room.white = targetSeat;
+        else if (!room.black) room.black = targetSeat;
+
+        if (room.white && room.black && room.status === 'WAITING') {
+          for (const [otherId, otherCh] of pendingChallenges.entries()) {
+            if (otherCh.roomCode === room.code) {
+              pendingChallenges.delete(otherId);
+              for (const tSess of findSessionsByUid(otherCh.targetUid)) {
+                sendJson(tSess.ws, { type: 'challenge_cancelled', challengeId: otherId });
+              }
+            }
+          }
+          room.status = 'PLAYING';
+          room.lastTickAt = Date.now();
+          room.chat.push({
+            id: `sys-${Date.now()}`,
+            sender: 'system',
+            authorName: 'System',
+            text: `${room.white.name} (White) vs ${room.black.name} (Black) — match started!`,
+            timestamp: nowTimeStr(),
+          });
+        }
+
+        session.roomCode = room.code;
+        broadcastRoom(room);
+        broadcastLobbies();
+        broadcastPlayers();
+        return;
+      }
+
+      if (type === 'join_player') {
+        const targetUid = safeId(data.targetUid);
+        const tc = safeTimeControl(data.timeControlId);
+        const profile = data.profile as Omit<PlayerSeat, 'clientId' | 'connected'> | undefined;
+
+        const targetSessions = findSessionsByUid(targetUid);
+        const targetSession = targetSessions.find((s) => Boolean(s.roomCode)) ?? targetSessions[0];
+        if (!targetSession) {
+          sendJson(ws, { type: 'error', message: "Bu o'yinchi hozir oflayn." });
+          return;
+        }
+
+        if (targetSession.roomCode) {
+          const room = rooms.get(targetSession.roomCode);
+          if (room) {
+            removeFromQueue(ws);
+            leaveCurrentRoom(session);
+
+            if (room.white?.clientId === session.clientId) {
+              room.white.connected = true;
+            } else if (room.black?.clientId === session.clientId) {
+              room.black.connected = true;
+            } else if (!room.white) {
+              room.white = buildSeatFromSession(session, profile);
+            } else if (!room.black) {
+              room.black = buildSeatFromSession(session, profile);
+            }
+
+            if (room.white && room.black && room.status === 'WAITING') {
+              room.status = 'PLAYING';
+              room.lastTickAt = Date.now();
+              room.chat.push({
+                id: `sys-${Date.now()}`,
+                sender: 'system',
+                authorName: 'System',
+                text: `${room.white.name} (White) vs ${room.black.name} (Black) — match started!`,
+                timestamp: nowTimeStr(),
+              });
+            }
+
+            session.roomCode = room.code;
+            broadcastRoom(room);
+            broadcastLobbies();
+            broadcastPlayers();
+            return;
+          }
+        }
+
+        // If target is online & idle, seamlessly create a direct challenge via server
+        removeFromQueue(ws);
+        leaveCurrentRoom(session);
+
+        const challengerSeat = buildSeatFromSession(session, profile);
+        const room = createRoomRecord(tc, false);
+        room.white = Math.random() < 0.5 ? challengerSeat : null;
+        if (!room.white) room.black = challengerSeat;
+        session.roomCode = room.code;
+
+        const challengeId = `ch_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+        const targetRecord = registeredPlayers.get(targetUid);
+        pendingChallenges.set(challengeId, {
+          id: challengeId,
+          roomCode: room.code,
+          fromUid: session.uid || session.clientId,
+          fromClientId: session.clientId,
+          fromName: challengerSeat.name,
+          targetUid,
+          timeControlId: tc,
+          createdAt: Date.now(),
+        });
+
+        sendJson(ws, getRoomPayloadForClient(room, session.clientId));
+        sendJson(ws, {
+          type: 'challenge_sent',
+          challengeId,
+          roomCode: room.code,
+          targetUid,
+          targetName: targetRecord?.name || 'Player',
+          timeControlId: tc,
+        });
+        for (const tSess of targetSessions) {
+          sendJson(tSess.ws, {
+            type: 'incoming_challenge',
+            challengeId,
+            roomCode: room.code,
+            from: challengerSeat,
+            timeControlId: tc,
+            createdAt: Date.now(),
+          });
+        }
+        broadcastPlayers();
+        return;
+      }
+
+      if (type === 'quick_connect') {
+        removeFromQueue(ws);
+        leaveCurrentRoom(session);
+
+        const tc = safeTimeControl(data.timeControlId);
+        const profile = data.profile as Omit<PlayerSeat, 'clientId' | 'connected'> | undefined;
+
+        // 1. Join any open public room waiting for opponent with a live connected host (prefer matching time control)
+        const waitingRooms = Array.from(rooms.values()).filter((r) => {
+          if (!r.isPublic || r.status !== 'WAITING') return false;
+          if (r.white?.clientId === session.clientId || r.black?.clientId === session.clientId) return false;
+          const hostSeat = r.white ?? r.black;
+          return Boolean(hostSeat?.connected);
+        });
+        const openRoom =
+          waitingRooms.find((r) => r.timeControlId === tc) ?? waitingRooms[0];
+
+        if (openRoom) {
+          // Cancel any stale pending auto-invites targeting this waiting room
+          for (const [chId, ch] of pendingChallenges.entries()) {
+            if (ch.roomCode === openRoom.code) {
+              pendingChallenges.delete(chId);
+              for (const tSess of findSessionsByUid(ch.targetUid)) {
+                sendJson(tSess.ws, { type: 'challenge_cancelled', challengeId: chId });
+              }
+            }
+          }
+          const seat = buildSeatFromSession(session, profile);
+          if (!openRoom.white) openRoom.white = seat;
+          else if (!openRoom.black) openRoom.black = seat;
+          openRoom.status = 'PLAYING';
+          openRoom.lastTickAt = Date.now();
+          openRoom.chat.push({
+            id: `sys-${Date.now()}`,
+            sender: 'system',
+            authorName: 'System',
+            text: `${openRoom.white!.name} (White) vs ${openRoom.black!.name} (Black) — match started!`,
+            timestamp: nowTimeStr(),
+          });
+          session.roomCode = openRoom.code;
+          broadcastRoom(openRoom);
+          broadcastLobbies();
+          broadcastPlayers();
+          return;
+        }
+
+        // 2. Otherwise match with any queued player (prefer matching time control)
+        let qIdx = matchmakingQueue.findIndex(
+          (q) => q.clientId !== session.clientId && q.timeControlId === tc
+        );
+        if (qIdx === -1) {
+          qIdx = matchmakingQueue.findIndex((q) => q.clientId !== session.clientId);
+        }
+        if (qIdx !== -1) {
+          const opponent = matchmakingQueue.splice(qIdx, 1)[0];
+          const oppSession = sessions.get(opponent.ws);
+          if (oppSession && opponent.ws.readyState === WebSocket.OPEN) {
+            const room = createRoomRecord(opponent.timeControlId, false);
+            const seatA = buildSeatFromSession(oppSession, opponent.profile);
+            const seatB = buildSeatFromSession(session, profile);
+            const oppFirst = Math.random() < 0.5;
+            room.white = oppFirst ? seatA : seatB;
+            room.black = oppFirst ? seatB : seatA;
+            room.status = 'PLAYING';
+            room.lastTickAt = Date.now();
+            oppSession.roomCode = room.code;
+            session.roomCode = room.code;
+            broadcastRoom(room);
+            broadcastPlayers();
+            return;
+          }
+        }
+
+        // 3. Create a public waiting room and silently invite an active online registered player from the internal server database
+        const room = createRoomRecord(tc, true);
+        const seat = buildSeatFromSession(session, profile);
+        room.white = seat;
+        session.roomCode = room.code;
+        sendJson(ws, getRoomPayloadForClient(room, session.clientId));
+
+        const activeChallengeTargets = new Set(
+          Array.from(pendingChallenges.values()).map((c) => c.targetUid)
+        );
+        const idleRegistered = Array.from(sessions.values())
+          .reverse()
+          .find(
+            (s) =>
+              Boolean(s.uid) &&
+              s.uid !== session.uid &&
+              s.clientId !== session.clientId &&
+              !s.roomCode &&
+              s.ws.readyState === WebSocket.OPEN &&
+              !matchmakingQueue.some((q) => q.clientId === s.clientId) &&
+              !activeChallengeTargets.has(s.uid as string)
+          );
+        if (idleRegistered && idleRegistered.uid) {
+          const profileUid = (data.profile as { uid?: string } | undefined)?.uid;
+          const fromUid = session.uid || safeId(profileUid) || session.clientId;
+          const challengeId = `ch_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+          const challenge: PendingChallenge = {
+            id: challengeId,
+            roomCode: room.code,
+            fromUid,
+            fromClientId: session.clientId,
+            fromName: seat.name,
+            targetUid: idleRegistered.uid,
+            timeControlId: tc,
+            createdAt: Date.now(),
+          };
+          pendingChallenges.set(challengeId, challenge);
+          for (const tSess of findSessionsByUid(idleRegistered.uid)) {
+            if (!tSess.roomCode) {
+              sendJson(tSess.ws, {
+                type: 'incoming_challenge',
+                challengeId,
+                roomCode: room.code,
+                from: seat,
+                timeControlId: tc,
+                createdAt: challenge.createdAt,
+              });
+            }
+          }
+        }
+
+        broadcastLobbies();
+        broadcastPlayers();
+        return;
       }
 
       if (type === 'create_room') {
         removeFromQueue(ws);
         leaveCurrentRoom(session);
 
-        const tc = (data.timeControlId as TimeControlId) || 'rapid_10';
+        const tc = safeTimeControl(data.timeControlId);
         const preferredColor = (data.preferredColor as 'w' | 'b' | 'random') || 'w';
         const isPublic = Boolean(data.isPublic ?? true);
         const profile = data.profile as Omit<PlayerSeat, 'clientId' | 'connected'>;
@@ -954,17 +2187,7 @@ async function startServer() {
         const assignedColor: Color =
           preferredColor === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : preferredColor;
 
-        const seat: PlayerSeat = {
-          clientId: session.clientId,
-          name: profile?.name || 'Player 1',
-          title: profile?.title,
-          rating: Number(profile?.rating) || 1500,
-          country: profile?.country || 'UZ',
-          countryName: profile?.countryName || 'Uzbekistan',
-          avatarUrl:
-            profile?.avatarUrl || '/src/assets/images/avatar_challenger_1796818611891.jpg',
-          connected: true,
-        };
+        const seat = buildSeatFromSession(session, profile);
 
         if (assignedColor === 'w') room.white = seat;
         else room.black = seat;
@@ -972,6 +2195,7 @@ async function startServer() {
         session.roomCode = room.code;
         sendJson(ws, getRoomPayloadForClient(room, session.clientId));
         broadcastLobbies();
+        broadcastPlayers();
         return;
       }
 
@@ -996,29 +2220,9 @@ async function startServer() {
         } else if (room.black?.clientId === session.clientId) {
           room.black.connected = true;
         } else if (!room.white) {
-          room.white = {
-            clientId: session.clientId,
-            name: profile?.name || 'Player',
-            title: profile?.title,
-            rating: Number(profile?.rating) || 1500,
-            country: profile?.country || 'US',
-            countryName: profile?.countryName || 'United States',
-            avatarUrl:
-              profile?.avatarUrl || '/src/assets/images/avatar_challenger_1796818611891.jpg',
-            connected: true,
-          };
+          room.white = buildSeatFromSession(session, profile);
         } else if (!room.black) {
-          room.black = {
-            clientId: session.clientId,
-            name: profile?.name || 'Player 2',
-            title: profile?.title,
-            rating: Number(profile?.rating) || 1500,
-            country: profile?.country || 'NO',
-            countryName: profile?.countryName || 'Norway',
-            avatarUrl:
-              profile?.avatarUrl || '/src/assets/images/avatar_grandmaster_1796818611564.jpg',
-            connected: true,
-          };
+          room.black = buildSeatFromSession(session, profile);
         }
 
         if (room.white && room.black && room.status === 'WAITING') {
@@ -1036,6 +2240,7 @@ async function startServer() {
         session.roomCode = room.code;
         broadcastRoom(room);
         broadcastLobbies();
+        broadcastPlayers();
         return;
       }
 
@@ -1043,7 +2248,7 @@ async function startServer() {
         removeFromQueue(ws);
         leaveCurrentRoom(session);
 
-        const tc = (data.timeControlId as TimeControlId) || 'rapid_10';
+        const tc = safeTimeControl(data.timeControlId);
         const profile = data.profile as Omit<PlayerSeat, 'clientId' | 'connected'>;
 
         // Look for another player waiting in queue with matching time control
@@ -1056,37 +2261,23 @@ async function startServer() {
           const oppSession = sessions.get(opponent.ws);
           if (!oppSession || opponent.ws.readyState !== WebSocket.OPEN) {
             // Re-queue current user if opponent dropped
-            matchmakingQueue.push({ ws, clientId: session.clientId, timeControlId: tc, profile });
+            matchmakingQueue.push({
+              ws,
+              clientId: session.clientId,
+              uid: session.uid,
+              timeControlId: tc,
+              profile,
+            });
             sendJson(ws, { type: 'match_queued', timeControlId: tc, queueSize: matchmakingQueue.length });
+            broadcastPlayers();
             return;
           }
 
           const room = createRoomRecord(tc, false);
           const oppFirst = Math.random() < 0.5;
 
-          const seatA: PlayerSeat = {
-            clientId: opponent.clientId,
-            name: opponent.profile?.name || 'Player 1',
-            title: opponent.profile?.title,
-            rating: Number(opponent.profile?.rating) || 1500,
-            country: opponent.profile?.country || 'UZ',
-            countryName: opponent.profile?.countryName || 'Uzbekistan',
-            avatarUrl:
-              opponent.profile?.avatarUrl ||
-              '/src/assets/images/avatar_challenger_1796818611891.jpg',
-            connected: true,
-          };
-          const seatB: PlayerSeat = {
-            clientId: session.clientId,
-            name: profile?.name || 'Player 2',
-            title: profile?.title,
-            rating: Number(profile?.rating) || 1500,
-            country: profile?.country || 'US',
-            countryName: profile?.countryName || 'United States',
-            avatarUrl:
-              profile?.avatarUrl || '/src/assets/images/avatar_grandmaster_1796818611564.jpg',
-            connected: true,
-          };
+          const seatA = buildSeatFromSession(oppSession, opponent.profile);
+          const seatB = buildSeatFromSession(session, profile);
 
           room.white = oppFirst ? seatA : seatB;
           room.black = oppFirst ? seatB : seatA;
@@ -1105,13 +2296,21 @@ async function startServer() {
           oppSession.roomCode = room.code;
           session.roomCode = room.code;
           broadcastRoom(room);
+          broadcastPlayers();
         } else {
-          matchmakingQueue.push({ ws, clientId: session.clientId, timeControlId: tc, profile });
+          matchmakingQueue.push({
+            ws,
+            clientId: session.clientId,
+            uid: session.uid,
+            timeControlId: tc,
+            profile,
+          });
           sendJson(ws, {
             type: 'match_queued',
             timeControlId: tc,
             queueSize: matchmakingQueue.length,
           });
+          broadcastPlayers();
         }
         return;
       }
@@ -1119,12 +2318,14 @@ async function startServer() {
       if (type === 'cancel_match') {
         removeFromQueue(ws);
         sendJson(ws, { type: 'match_cancelled' });
+        broadcastPlayers();
         return;
       }
 
       if (type === 'leave_room') {
         leaveCurrentRoom(session);
         sendJson(ws, { type: 'lobby_list', rooms: getPublicLobbies() });
+        broadcastPlayers();
         return;
       }
 
@@ -1208,6 +2409,9 @@ async function startServer() {
         }
 
         broadcastRoom(room);
+        if (room.status === 'GAME_OVER') {
+          broadcastPlayers();
+        }
         return;
       }
 
@@ -1259,6 +2463,7 @@ async function startServer() {
           timestamp: nowTimeStr(),
         });
         broadcastRoom(room);
+        broadcastPlayers();
         return;
       }
 
@@ -1314,6 +2519,9 @@ async function startServer() {
           });
         }
         broadcastRoom(room);
+        if (room.status === 'GAME_OVER') {
+          broadcastPlayers();
+        }
         return;
       }
 
@@ -1348,6 +2556,9 @@ async function startServer() {
           });
         }
         broadcastRoom(room);
+        if (room.status === 'PLAYING') {
+          broadcastPlayers();
+        }
       }
     });
 
@@ -1355,6 +2566,9 @@ async function startServer() {
       removeFromQueue(ws);
       leaveCurrentRoom(session);
       sessions.delete(ws);
+      if (session.uid) {
+        broadcastPlayers();
+      }
     });
   });
 
@@ -1367,9 +2581,39 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    const indexHtmlPath = path.join(distDir, 'index.html');
+    const verificationToken = String(process.env.GOOGLE_SITE_VERIFICATION ?? '').trim();
+    const safeVerification = /^[a-zA-Z0-9_\-]{8,128}$/.test(verificationToken)
+      ? verificationToken
+      : '';
+
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', (req, res) => {
+      try {
+        const origin = getSiteOrigin(req);
+        let html = fs.readFileSync(indexHtmlPath, 'utf8');
+        const injected: string[] = [];
+        if (safeVerification) {
+          injected.push(
+            `<meta name="google-site-verification" content="${safeVerification}" />`
+          );
+        }
+        injected.push(`<link rel="canonical" href="${origin}/" />`);
+        injected.push(`<meta property="og:url" content="${origin}/" />`);
+        html = html
+          .replace(
+            'content="/src/assets/images/login_chess_players_1796824975795.jpg"',
+            `content="${origin}/src/assets/images/login_chess_players_1796824975795.jpg"`
+          )
+          .replace(
+            'content="/src/assets/images/login_chess_players_1796824975795.jpg"',
+            `content="${origin}/src/assets/images/login_chess_players_1796824975795.jpg"`
+          )
+          .replace('</head>', `    ${injected.join('\n    ')}\n  </head>`);
+        res.type('html').send(html);
+      } catch {
+        res.sendFile(indexHtmlPath);
+      }
     });
   }
 

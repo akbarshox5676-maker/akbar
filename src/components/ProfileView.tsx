@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import {
+  Award,
   Check,
+  CheckCircle2,
   Clock,
   Flame,
   Gem,
+  History,
   LogOut,
   MessageSquare,
   Moon,
@@ -15,7 +18,13 @@ import {
   Zap,
 } from 'lucide-react';
 import { saveOnboardingProfile } from '../firebase';
-import type { BoardThemeId, Language, PieceStyleId, PlayerProfile } from '../types/chess';
+import {
+  ACHIEVEMENT_DEFS,
+  type BoardThemeId,
+  type Language,
+  type PieceStyleId,
+  type PlayerProfile,
+} from '../types/chess';
 import { BoardThemePicker } from './BoardThemePicker';
 import { CountryFlag } from './CountryFlag';
 import { PieceStylePicker } from './PieceStylePicker';
@@ -36,6 +45,8 @@ interface ProfileViewProps {
   onOpenLeaderboard: () => void;
   onOpenMessages: () => void;
   onOpenPremium: () => void;
+  onOpenHistory?: () => void;
+  unlockedAchievements?: string[];
   onLogout: () => void;
 }
 
@@ -55,6 +66,8 @@ export function ProfileView({
   onOpenLeaderboard,
   onOpenMessages,
   onOpenPremium,
+  onOpenHistory,
+  unlockedAchievements = [],
   onLogout,
 }: ProfileViewProps) {
   const isUz = language === 'uz';
@@ -171,6 +184,16 @@ export function ProfileView({
             <MessageSquare className="w-3.5 h-3.5 text-[#81b64c]" />
             <span>{isUz ? 'Xabarlar' : 'Messages'}</span>
           </button>
+          {onOpenHistory && (
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl ios-glass-subtle hover:bg-[#81b64c]/15 text-xs font-bold cursor-pointer"
+            >
+              <History className="w-3.5 h-3.5 text-[#81b64c]" />
+              <span>{isUz ? 'Arxiv' : 'Archive'}</span>
+            </button>
+          )}
           {!player.isPremium && (
             <button
               type="button"
@@ -371,6 +394,49 @@ export function ProfileView({
               </div>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* Achievements */}
+      <div className="ios-glass rounded-3xl p-5 space-y-3.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Award className="w-4 h-4 text-[#eab308]" />
+            <h2 className="font-display text-base font-bold">
+              {isUz ? 'Yutuqlar (Achievements)' : 'Achievements'}
+            </h2>
+          </div>
+          <span className="text-xs font-mono-tabular font-semibold text-[#5e625d] dark:text-[#9ea49e]">
+            {unlockedAchievements.length} / {ACHIEVEMENT_DEFS.length}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {ACHIEVEMENT_DEFS.map((ach) => {
+            const unlocked = unlockedAchievements.includes(ach.id);
+            return (
+              <div
+                key={ach.id}
+                className={`p-3 rounded-2xl border transition-colors ${
+                  unlocked
+                    ? 'bg-[#81b64c]/16 border-[#81b64c]/50'
+                    : 'ios-glass-subtle opacity-65'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold truncate">
+                    {isUz ? ach.titleUz : ach.title}
+                  </span>
+                  {unlocked && (
+                    <CheckCircle2 className="w-4 h-4 text-[#4e7a24] dark:text-[#81b64c] shrink-0" />
+                  )}
+                </div>
+                <p className="text-[11px] text-[#5e625d] dark:text-[#9ea49e] mt-1 leading-snug">
+                  {isUz ? ach.descUz : ach.desc}
+                </p>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

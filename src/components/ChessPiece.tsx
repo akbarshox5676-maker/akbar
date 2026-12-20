@@ -86,6 +86,23 @@ function getPalette(style: PieceStyleId, isWhite: boolean): StylePalette {
             ornament: '#e8b384',
           };
 
+    case 'crystal_ice':
+      return isWhite
+        ? {
+            fill: '#e6f7ff',
+            stroke: '#164e73',
+            detailStroke: '#38bdf8',
+            accentFill: '#bae6fd',
+            ornament: '#7dd3fc',
+          }
+        : {
+            fill: '#132a44',
+            stroke: '#071322',
+            detailStroke: '#7dd3fc',
+            accentFill: '#1e4268',
+            ornament: '#bae6fd',
+          };
+
     case 'classic':
     default:
       return isWhite
@@ -126,7 +143,107 @@ export function ChessPiece({
   if (style === 'timurid') {
     return renderTimuridPiece(type, pal, className);
   }
+  if (style === 'crystal_ice') {
+    return renderCrystalIcePiece(type, isWhite, pal, className);
+  }
   return renderBaroquePiece(type, pal, className);
+}
+
+function renderCrystalIcePiece(
+  type: PieceSymbol,
+  isWhite: boolean,
+  p: StylePalette,
+  className: string
+) {
+  const sheen = isWhite ? 'rgba(255,255,255,0.85)' : 'rgba(186,230,253,0.42)';
+  switch (type) {
+    case 'p':
+      return (
+        <svg viewBox="0 0 45 45" className={className} aria-hidden="true">
+          <g fill={p.fill} stroke={p.stroke} strokeWidth="1.55" strokeLinejoin="round">
+            <path d="M11 38.5 H34 L31.5 33 H13.5 Z" fill={p.accentFill} />
+            <path d="M14.5 33 L18.5 19.5 L16 14 L22.5 8 L29 14 L26.5 19.5 L30.5 33 Z" />
+          </g>
+          <path d="M22.5 8 L22.5 33 M18.5 19.5 L26.5 19.5" stroke={p.detailStroke} strokeWidth="1.1" opacity="0.85" />
+          <path d="M19.5 12.5 L22.5 9.5 L22.5 18 Z" fill={sheen} stroke="none" />
+          <path d="M15 35.8 H30" stroke={p.ornament} strokeWidth="1.3" />
+        </svg>
+      );
+
+    case 'r':
+      return (
+        <svg viewBox="0 0 45 45" className={className} aria-hidden="true">
+          <g fill={p.fill} stroke={p.stroke} strokeWidth="1.55" strokeLinejoin="round">
+            <path d="M9.5 39 H35.5 L34 35 H11 Z" fill={p.accentFill} />
+            <path d="M12.5 35 L14 31 H31 L32.5 35 Z" />
+            <path d="M14 31 V16 H31 V31 Z" />
+            <path d="M11 14 L14 16 H31 L34 14 V8.5 H29 L27.5 11.5 H24.5 L22.5 8 L20.5 11.5 H17.5 L16 8.5 H11 Z" />
+          </g>
+          <path d="M22.5 16 V31 M14 23.5 L22.5 18 L31 23.5" stroke={p.detailStroke} strokeWidth="1.15" opacity="0.8" />
+          <path d="M15.5 17.5 H21.5 V29.5 H15.5 Z" fill={sheen} opacity="0.55" stroke="none" />
+        </svg>
+      );
+
+    case 'n':
+      return (
+        <svg viewBox="0 0 45 45" className={className} aria-hidden="true">
+          <g fill={p.fill} stroke={p.stroke} strokeWidth="1.55" strokeLinejoin="round">
+            <path d="M10.5 39 H35.5 L33.5 34.5 H12.5 Z" fill={p.accentFill} />
+            <path d="M22.5 9 L31 12.5 L35.5 22 L34.5 34.5 H15 L17.5 27 L22 22.5 L15 26 L9.5 28.5 L7 25 L12.5 13 L15 7.5 L18 9.5 L21 6.5 Z" />
+          </g>
+          <path d="M22.5 9 L26.5 19 L34.5 34.5 M26.5 19 L17.5 27 M22.5 9 L17.5 18" stroke={p.detailStroke} strokeWidth="1.1" fill="none" />
+          <path d="M15 11.5 L21.5 9.5 L20 17.5 Z" fill={sheen} opacity="0.7" stroke="none" />
+          <circle cx="15.2" cy="14.6" r="1.25" fill={p.detailStroke} />
+        </svg>
+      );
+
+    case 'b':
+      return (
+        <svg viewBox="0 0 45 45" className={className} aria-hidden="true">
+          <g fill={p.fill} stroke={p.stroke} strokeWidth="1.55" strokeLinejoin="round">
+            <path d="M10 38.5 H35 L33 34 H12 Z" fill={p.accentFill} />
+            <path d="M15 34 L16 28.5 L13.5 21 L22.5 9.5 L31.5 21 L29 28.5 L30 34 Z" />
+            <path d="M22.5 5.5 L25 8.5 L22.5 11.5 L20 8.5 Z" fill={p.ornament} />
+          </g>
+          <path d="M22.5 11.5 V34 M13.5 21 H31.5" stroke={p.detailStroke} strokeWidth="1.1" />
+          <path d="M22.5 11.5 L16 21 H22.5 Z" fill={sheen} opacity="0.75" stroke="none" />
+        </svg>
+      );
+
+    case 'q':
+      return (
+        <svg viewBox="0 0 45 45" className={className} aria-hidden="true">
+          <g fill={p.fill} stroke={p.stroke} strokeWidth="1.5" strokeLinejoin="round">
+            <path d="M10 39 H35 L33.5 34.5 H11.5 Z" fill={p.accentFill} />
+            <path d="M12.5 34.5 L11 26.5 H34 L32.5 34.5 Z" />
+            <path d="M11 26.5 L7 13 L15 22 L16.5 10 L21 21.5 L22.5 8 L24 21.5 L28.5 10 L30 22 L38 13 L34 26.5 Z" />
+          </g>
+          {[7, 16.5, 22.5, 28.5, 38].map((cx, i) => (
+            <path
+              key={cx}
+              d={`M${cx} ${(i === 2 ? 5.2 : i === 1 || i === 3 ? 7.4 : 10.2)} L${cx + 1.8} ${(i === 2 ? 7.6 : i === 1 || i === 3 ? 9.8 : 12.6)} L${cx} ${(i === 2 ? 10 : i === 1 || i === 3 ? 12.2 : 15)} L${cx - 1.8} ${(i === 2 ? 7.6 : i === 1 || i === 3 ? 9.8 : 12.6)} Z`}
+              fill={p.ornament}
+              stroke={p.stroke}
+              strokeWidth="0.9"
+            />
+          ))}
+          <path d="M14 29 H31 M22.5 11 L22.5 34.5" stroke={p.detailStroke} strokeWidth="1.1" opacity="0.8" />
+        </svg>
+      );
+
+    case 'k':
+      return (
+        <svg viewBox="0 0 45 45" className={className} aria-hidden="true">
+          <path d="M22.5 4.2 L25 8 L22.5 11.8 L20 8 Z" fill={p.ornament} stroke={p.stroke} strokeWidth="1.15" />
+          <g fill={p.fill} stroke={p.stroke} strokeWidth="1.55" strokeLinejoin="round">
+            <path d="M10 39 H35 L33.5 34.5 H11.5 Z" fill={p.accentFill} />
+            <path d="M12.5 34.5 L12.5 29 L7.5 23 L10 16.5 L17 16 L22.5 22 L28 16 L35 16.5 L37.5 23 L32.5 29 L32.5 34.5 Z" />
+          </g>
+          <path d="M22.5 22 V34.5 M10 23 H35 M12.5 31.5 H32.5" stroke={p.detailStroke} strokeWidth="1.15" />
+          <path d="M10 16.5 L17 16 L22.5 22 L12.5 29 Z" fill={sheen} opacity="0.5" stroke="none" />
+        </svg>
+      );
+  }
 }
 
 function renderRomanPiece(type: PieceSymbol, p: StylePalette, className: string) {

@@ -22,11 +22,25 @@ export type NavSection =
   | 'more';
 export type Language = 'en' | 'uz';
 
-export type BoardThemeId = 'green' | 'wood' | 'ocean' | 'obsidian' | 'marble' | 'burgundy';
+export type BoardThemeId = 'green' | 'wood' | 'ocean' | 'obsidian' | 'marble' | 'burgundy' | 'ice_palace';
 
-export type PieceStyleId = 'classic' | 'roman' | 'timurid' | 'baroque';
+export type PieceStyleId = 'classic' | 'roman' | 'timurid' | 'baroque' | 'crystal_ice';
 
 export type AppThemeId = 'emerald' | 'midnight' | 'royal_gold' | 'crimson';
+
+export type SoundPackId = 'wood' | 'marble' | 'minimal';
+
+export interface SoundPackMeta {
+  id: SoundPackId;
+  name: string;
+  nameUz: string;
+}
+
+export const SOUND_PACKS: SoundPackMeta[] = [
+  { id: 'wood', name: 'Classic Wood', nameUz: 'Klassik Yog‘och' },
+  { id: 'marble', name: 'Marble Click', nameUz: 'Marmar Tosh' },
+  { id: 'minimal', name: 'Soft Minimal', nameUz: 'Yumshoq Minimal' },
+];
 
 export interface PieceStyleMeta {
   id: PieceStyleId;
@@ -57,6 +71,13 @@ export const PIECE_STYLES: PieceStyleMeta[] = [
     nameUz: 'Qirollik Naqshli',
     subtitle: 'Carved scroll filigree & marble',
     subtitleUz: 'O‘ymakor shohona naqshli',
+  },
+  {
+    id: 'crystal_ice',
+    name: 'Crystal Ice',
+    nameUz: 'Muz Kristall',
+    subtitle: 'Winter frosted glacier carvings',
+    subtitleUz: 'Shaffof qishki muz va kristall',
   },
   {
     id: 'classic',
@@ -181,6 +202,18 @@ export const BOARD_THEMES: BoardTheme[] = [
     frameColor: 'rgba(71, 122, 94, 0.28)',
   },
   {
+    id: 'ice_palace',
+    name: 'Ice Palace',
+    nameUz: 'Muz Saroyi',
+    lightSquare: '#eaf5fc',
+    darkSquare: '#5e96ba',
+    selectedLight: '#c8f0ff',
+    selectedDark: '#3c89bd',
+    lastMoveLight: '#d3eefa',
+    lastMoveDark: '#5192bd',
+    frameColor: 'rgba(125, 211, 252, 0.38)',
+  },
+  {
     id: 'burgundy',
     name: 'Royal Mahogany',
     nameUz: 'Qirollik Qizil',
@@ -202,6 +235,9 @@ export interface AppSettings {
   boardTheme: BoardThemeId;
   pieceStyle: PieceStyleId;
   appTheme: AppThemeId;
+  soundPack?: SoundPackId;
+  enablePremoves?: boolean;
+  snowEnabled?: boolean;
 }
 
 export type GameMode = 'bot' | 'local' | 'online';
@@ -253,6 +289,131 @@ export interface DirectMessageItem {
   text: string;
   createdAt: string;
 }
+
+export interface SavedGameRecord {
+  id: string;
+  userId: string;
+  opponentName: string;
+  opponentRating: number;
+  playerColor: Color;
+  result: 'win' | 'loss' | 'draw';
+  reason: string;
+  opening: string;
+  timeControlId: TimeControlId;
+  mode: GameMode;
+  moveCount: number;
+  eloDelta: number;
+  pgn: string;
+  createdAt: string;
+}
+
+export type MoveClassification = 'best' | 'excellent' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
+
+export interface AnalyzedMoveItem {
+  ply: number;
+  moveNumber: number;
+  color: Color;
+  san: string;
+  fenAfter: string;
+  evalBefore: number;
+  evalAfter: number;
+  cpLoss: number;
+  classification: MoveClassification;
+  bestSan?: string;
+}
+
+export interface GameReviewReport {
+  whiteAccuracy: number;
+  blackAccuracy: number;
+  evalSeries: number[];
+  moves: AnalyzedMoveItem[];
+  counts: {
+    w: Record<MoveClassification, number>;
+    b: Record<MoveClassification, number>;
+  };
+}
+
+export interface TournamentItem {
+  id: string;
+  title: string;
+  titleUz: string;
+  timeControlId: TimeControlId;
+  formatLabel: string;
+  durationMinutes: number;
+  playersCount: number;
+  startsInLabel: string;
+  startsInLabelUz: string;
+  prizeLabel: string;
+  joined: boolean;
+  standings: Array<{ name: string; score: number; rating: number; country: CountryCode }>;
+}
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  titleUz: string;
+  desc: string;
+  descUz: string;
+}
+
+export const ACHIEVEMENT_DEFS: AchievementDef[] = [
+  {
+    id: 'first_win',
+    title: 'First Victory',
+    titleUz: 'Birinchi G‘alaba',
+    desc: 'Win your first match',
+    descUz: 'Ilk partiyada g‘alaba qozoning',
+  },
+  {
+    id: 'checkmate_artist',
+    title: 'Checkmate Artist',
+    titleUz: 'Mat Ustasi',
+    desc: 'Deliver checkmate on the board',
+    descUz: 'Raqibni mot qilib yuting',
+  },
+  {
+    id: 'game_reviewer',
+    title: 'Self Analyst',
+    titleUz: 'Tahlilchi',
+    desc: 'Run a full Game Review report',
+    descUz: 'O‘yin tahlilini (Review) oching',
+  },
+  {
+    id: 'ornate_collector',
+    title: 'Imperial Taste',
+    titleUz: 'Naqsh Ishqibozi',
+    desc: 'Play with Roman or ornate pieces',
+    descUz: 'Rim yoki naqshli donalarda o‘ynang',
+  },
+  {
+    id: 'blitz_warrior',
+    title: 'Speed Demon',
+    titleUz: 'Blits Jangchisi',
+    desc: 'Finish a Blitz or Bullet game',
+    descUz: 'Blitz yoki Bullet partiya o‘ynang',
+  },
+  {
+    id: 'tournament_player',
+    title: 'Arena Contender',
+    titleUz: 'Turnir Ishtirokchisi',
+    desc: 'Join an Arena tournament',
+    descUz: 'Arena turniriga qo‘shiling',
+  },
+  {
+    id: 'puzzle_solver',
+    title: 'Tactical Eye',
+    titleUz: 'Taktik Nigoh',
+    desc: 'Build a puzzle streak of 3+',
+    descUz: 'Ketma-ket 3+ masala yeching',
+  },
+  {
+    id: 'diamond_royal',
+    title: 'Diamond Crown',
+    titleUz: 'Olmos Toj',
+    desc: 'Unlock CrownBoard Diamond',
+    descUz: 'Diamond Premium obunani yoqing',
+  },
+];
 
 export interface MoveRecord {
   ply: number;
@@ -353,3 +514,73 @@ export const TIME_CONTROLS: TimeControl[] = [
     incrementSeconds: 0,
   },
 ];
+
+export interface ClubMessage {
+  id: string;
+  authorName: string;
+  text: string;
+  timestamp: string;
+}
+
+export interface ClubItem {
+  id: string;
+  name: string;
+  tag: string;
+  description: string;
+  descriptionUz: string;
+  country: CountryCode;
+  membersCount: number;
+  avgRating: number;
+  joined: boolean;
+  messages: ClubMessage[];
+}
+
+export interface LiveRoomSummary {
+  code: string;
+  timeControlId: TimeControlId;
+  whiteName: string;
+  whiteRating: number;
+  blackName: string;
+  blackRating: number;
+  moveCount: number;
+  status: 'WAITING' | 'PLAYING' | 'GAME_OVER';
+}
+
+export interface DailyMissionState {
+  dateKey: string;
+  puzzlesSolved: number;
+  matchesPlayed: number;
+  matchesWon: number;
+  rushPlayed: number;
+  claimedIds: string[];
+  frostCoins: number;
+}
+
+export type PlayerPresenceStatus = 'online' | 'waiting' | 'playing' | 'offline';
+
+export interface RegisteredPlayerItem {
+  uid: string;
+  name: string;
+  title?: 'GM' | 'IM' | 'FM' | 'NM';
+  rating: number;
+  country: CountryCode;
+  countryName: string;
+  avatarUrl: string;
+  isPremium?: boolean;
+  provider?: string;
+  status: PlayerPresenceStatus;
+  roomCode?: string;
+  timeControlId?: TimeControlId;
+  opponentName?: string;
+  lastSeenAt: number;
+  isRegistered: boolean;
+}
+
+export interface IncomingChallenge {
+  challengeId: string;
+  roomCode: string;
+  from: PlayerProfile;
+  timeControlId: TimeControlId;
+  createdAt: number;
+}
+

@@ -202,6 +202,56 @@
         "text",
         "createdAt"
       ]
+    },
+    "SavedGame": {
+      "title": "SavedGame",
+      "description": "Completed chess match record archived for replay and game review.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "opponentName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "opponentRating": { "type": "integer" },
+        "playerColor": { "type": "string", "enum": ["w", "b"] },
+        "result": { "type": "string", "enum": ["win", "loss", "draw"] },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "opening": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "timeControlId": {
+          "type": "string",
+          "enum": ["rapid_10", "blitz_3", "blitz_5", "bullet_1"]
+        },
+        "mode": { "type": "string", "enum": ["bot", "local", "online"] },
+        "moveCount": { "type": "integer" },
+        "eloDelta": { "type": "integer" },
+        "pgn": { "type": "string", "minLength": 0, "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "userId",
+        "opponentName",
+        "opponentRating",
+        "playerColor",
+        "result",
+        "reason",
+        "opening",
+        "timeControlId",
+        "mode",
+        "moveCount",
+        "eloDelta",
+        "pgn",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -220,6 +270,10 @@
     "/messages/{messageId}": {
       "schema": { "$ref": "#/entities/DirectMessage" },
       "description": "Direct and club chess lounge messages."
+    },
+    "/users/{userId}/games/{gameId}": {
+      "schema": { "$ref": "#/entities/SavedGame" },
+      "description": "Owner-scoped archive of completed chess matches with PGN and Elo delta."
     }
   }
 }

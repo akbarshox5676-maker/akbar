@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Color } from 'chess.js';
 import {
   Bot,
@@ -6,12 +6,14 @@ import {
   ChevronRight,
   Clock,
   Flame,
-  GraduationCap,
+  Gift,
+  History,
   Link2,
-  Puzzle,
+  Shield,
   Star,
   Swords,
-  Tv,
+  Timer,
+  Trophy,
   UserPlus,
   Users,
   WifiOff,
@@ -31,6 +33,7 @@ import type {
 import { BoardThemePicker } from './BoardThemePicker';
 import { CountryFlag } from './CountryFlag';
 import { PieceStylePicker } from './PieceStylePicker';
+import { FrozenFrameEdges } from './FrozenFrameEdges';
 
 interface PlayMenuHubProps {
   language: Language;
@@ -55,6 +58,14 @@ interface PlayMenuHubProps {
   onJoinOnlineRoom: (code: string) => void;
   onOpenOnlineModal: () => void;
   onNavigateSection: (section: NavSection) => void;
+  onOpenTournaments?: () => void;
+  onOpenHistory?: () => void;
+  onOpenPuzzleRush?: () => void;
+  onOpenMissions?: () => void;
+  onOpenClubs?: () => void;
+  onOpenChessClock?: () => void;
+  frostCoins?: number;
+  onQuickConnect?: (tc: TimeControlId) => void;
 }
 
 export function PlayMenuHub({
@@ -76,12 +87,53 @@ export function PlayMenuHub({
   onJoinOnlineRoom,
   onOpenOnlineModal,
   onNavigateSection,
+  onOpenTournaments,
+  onOpenHistory,
+  onOpenPuzzleRush,
+  onOpenMissions,
+  onOpenClubs,
+  onOpenChessClock,
+  frostCoins = 0,
+  onQuickConnect,
 }: PlayMenuHubProps) {
   const isUz = language === 'uz';
   const [showRecommended, setShowRecommended] = useState(true);
   const [quickPlayOpen, setQuickPlayOpen] = useState(false);
+  const [botLevel, setBotLevel] = useState<BotDifficulty>(defaultDifficulty);
+  const [botSide, setBotSide] = useState<'w' | 'b' | 'random'>('w');
   const [joinCode, setJoinCode] = useState('');
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [featuredIndex, setFeaturedIndex] = useState(0);
+  const carouselRef = useRef<HTMLDivElement | null>(null);
+
+  const handleCarouselScroll = () => {
+    const el = carouselRef.current;
+    if (!el) return;
+    const cardWidth = el.clientWidth * 0.9;
+    if (cardWidth <= 0) return;
+    const nextIdx = Math.min(2, Math.max(0, Math.round(el.scrollLeft / cardWidth)));
+    setFeaturedIndex(nextIdx);
+  };
+
+  const scrollToFeatured = (idx: number) => {
+    const el = carouselRef.current;
+    if (!el) return;
+    const child = el.children[idx] as HTMLElement | undefined;
+    if (child) {
+      child.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    }
+    setFeaturedIndex(idx);
+  };
+
+  const launchBotGame = () => {
+    const color: Color =
+      botSide === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : botSide;
+    onStartBotMatch({
+      difficulty: botLevel,
+      timeControlId: defaultTimeControl,
+      playerColor: color,
+    });
+  };
 
   const handleCopyInvite = () => {
     if (!activeRoomCode) return;
@@ -97,7 +149,9 @@ export function PlayMenuHub({
   const bulletRating = Math.max(400, rapidRating - 210);
   const puzzleRating = rapidRating + 145;
 
-  const recommendedOpponent = SOCIAL_FRIENDS[0];
+  const [recommendedOpponent] = useState<SocialFriend>(
+    () => SOCIAL_FRIENDS[Math.floor(Math.random() * SOCIAL_FRIENDS.length)]
+  );
 
   const handlePrimaryPlayClick = () => {
     if (isOffline) {
@@ -108,11 +162,15 @@ export function PlayMenuHub({
       });
       return;
     }
+    if (wsConnected && onQuickConnect) {
+      onQuickConnect(defaultTimeControl);
+      return;
+    }
     setQuickPlayOpen((o) => !o);
   };
 
   return (
-    <div className="max-w-[1040px] mx-auto space-y-5 pb-20">
+    <div className="max-w-[1040px] mx-auto space-y-4 sm:space-y-5 pb-24">
       {/* Offline notice if offline */}
       {isOffline && (
         <div className="px-4 py-2.5 rounded-2xl bg-[#f59e0b]/18 border border-[#f59e0b]/40 flex items-center justify-between gap-3 text-xs font-semibold text-[#92400e] dark:text-[#fcd34d]">
@@ -140,104 +198,357 @@ export function PlayMenuHub({
         </div>
       )}
 
-      {/* Featured Horizontal Carousel Cards (Learn + Daily Puzzle + Watch Live) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-        {/* Card 1: Learn */}
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#2a2735] via-[#26252b] to-[#1e1d20] text-white p-4 flex flex-col justify-between min-h-[146px] border border-white/10 shadow-md">
-          <div
-            className="absolute -right-6 -bottom-6 w-36 h-36 rounded-2xl rotate-12 bg-[#6d4aff]/25 border border-[#8b6eff]/30 flex items-center justify-center pointer-events-none"
-            aria-hidden="true"
-          >
-            <GraduationCap className="w-14 h-14 text-[#b39dff]/70" />
-          </div>
-
-          <div className="relative z-10 space-y-1">
-            <div className="flex items-center gap-2">
-              <GraduationCap className="w-5 h-5 text-[#38bdf8]" />
-              <span className="font-display text-lg font-bold">
-                {isUz ? "O'rganish" : 'Learn'}
-              </span>
+      {/* Featured Category Cards: 1-card swipe carousel on mobile, 3-column grid on desktop */}
+      <div className="space-y-2">
+        <div
+          ref={carouselRef}
+          onScroll={handleCarouselScroll}
+          className="flex overflow-x-auto snap-x snap-mandatory gap-3 -mx-2.5 px-2.5 no-scrollbar md:mx-0 md:px-0 md:grid md:grid-cols-3 md:gap-3.5 md:overflow-visible"
+        >
+          {/* Card 1: Learn */}
+          <div className="relative overflow-hidden shrink-0 w-[92%] snap-center md:w-auto md:shrink rounded-2xl bg-gradient-to-br from-[#14203b] via-[#17284a] to-[#0f182e] text-white p-4 pt-5 flex flex-col justify-between min-h-[160px] ice-frame-edge">
+            <FrozenFrameEdges variant="card" alwaysDarkSurface />
+            <div className="relative z-10 flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <span className="font-display text-lg font-bold block tracking-tight">
+                  {isUz ? "O'rganish" : 'Learn'}
+                </span>
+                <p className="text-xs text-[#cfe7fb]/85 font-medium leading-snug">
+                  {isUz ? 'Rokirovka va Markaz nazorati' : 'Prevent Castling & Center Control'}
+                </p>
+              </div>
+              <div className="w-16 h-16 rounded-2xl overflow-hidden border border-[#bae6fd]/45 shadow-lg shrink-0 bg-[#101a32] flex items-center justify-center">
+                <img
+                  src="/src/assets/images/winter_logo_learn_1797668472408.jpg"
+                  alt={isUz ? "O'rganish logosi" : 'Learn chess emblem'}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
             </div>
-            <p className="text-xs text-white/75 font-medium">
-              {isUz ? 'Rokirovka va Markaz nazorati' : 'Prevent Castling & Center Control'}
-            </p>
+
+            <div className="relative z-10 pt-3">
+              <button
+                type="button"
+                onClick={() => onNavigateSection('learn')}
+                className="px-4 py-2 min-h-[40px] rounded-xl bg-[#81b64c] hover:bg-[#95c75f] text-white text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {isUz ? 'Keyingi dars' : 'Next Lesson'}
+              </button>
+            </div>
           </div>
 
-          <div className="relative z-10 pt-3">
-            <button
-              type="button"
-              onClick={() => onNavigateSection('learn')}
-              className="px-4 py-2 rounded-xl bg-[#81b64c] hover:bg-[#95c75f] text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
-            >
-              {isUz ? 'Keyingi dars' : 'Next Lesson'}
-            </button>
+          {/* Card 2: Daily Puzzle */}
+          <div className="relative overflow-hidden shrink-0 w-[92%] snap-center md:w-auto md:shrink rounded-2xl bg-gradient-to-br from-[#142a2e] via-[#173233] to-[#0e1f22] text-white p-4 pt-5 flex flex-col justify-between min-h-[160px] ice-frame-edge">
+            <FrozenFrameEdges variant="card" alwaysDarkSurface />
+            <div className="relative z-10 flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <span className="font-display text-lg font-bold block tracking-tight">
+                  {isUz ? 'Kunlik Masala' : 'Daily Puzzle'}
+                </span>
+                <p className="text-xs text-[#cdeee8]/85 font-medium font-mono-tabular leading-snug">
+                  {isUz ? '14,280 o‘yinchi yechdi' : 'Solved by 14,280 players'}
+                </p>
+              </div>
+              <div className="w-16 h-16 rounded-2xl overflow-hidden border border-[#bae6fd]/45 shadow-lg shrink-0 bg-[#102426] flex items-center justify-center">
+                <img
+                  src="/src/assets/images/winter_logo_puzzle_1797668472629.jpg"
+                  alt={isUz ? 'Kunlik masala logosi' : 'Daily puzzle emblem'}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            </div>
+
+            <div className="relative z-10 pt-3">
+              <button
+                type="button"
+                onClick={() => onNavigateSection('puzzles')}
+                className="px-4 py-2 min-h-[40px] rounded-xl bg-[#81b64c] hover:bg-[#95c75f] text-white text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {isUz ? 'Masalani yechish' : 'Solve Puzzle'}
+              </button>
+            </div>
+          </div>
+
+          {/* Card 3: Watch Live Video */}
+          <div className="relative overflow-hidden shrink-0 w-[92%] snap-center md:w-auto md:shrink rounded-2xl bg-gradient-to-br from-[#2b1a24] via-[#241b25] to-[#131722] text-white p-4 pt-5 flex flex-col justify-between min-h-[160px] ice-frame-edge">
+            <FrozenFrameEdges variant="card" alwaysDarkSurface />
+            <div className="relative z-10 flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <span className="font-display text-lg font-bold block tracking-tight">
+                  {isUz ? 'Jonli Efir' : 'Watch Live'}
+                </span>
+                <p className="text-xs text-[#f2d6df]/85 font-medium leading-snug">
+                  {isUz ? 'FIDE & Onlayn turnir videolari' : 'FIDE & live master streams'}
+                </p>
+              </div>
+              <div className="w-16 h-16 rounded-2xl overflow-hidden border border-[#fecdd3]/35 shadow-lg shrink-0 bg-[#1c131a] flex items-center justify-center">
+                <img
+                  src="/src/assets/images/winter_logo_watch_1797668473908.jpg"
+                  alt={isUz ? 'Jonli efir logosi' : 'Watch live broadcast emblem'}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            </div>
+
+            <div className="relative z-10 pt-3">
+              <button
+                type="button"
+                onClick={() => onNavigateSection('watch')}
+                className="px-4 py-2 min-h-[40px] rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {isUz ? 'Videoni ochish' : 'Watch Stream'}
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Card 2: Daily Puzzle */}
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#282b24] via-[#252622] to-[#1e1e1c] text-white p-4 flex flex-col justify-between min-h-[146px] border border-white/10 shadow-md">
-          <div
-            className="absolute -right-5 -bottom-5 w-32 h-32 rounded-2xl -rotate-6 bg-[#81b64c]/20 border border-[#81b64c]/30 flex items-center justify-center pointer-events-none"
-            aria-hidden="true"
-          >
-            <Puzzle className="w-12 h-12 text-[#81b64c]/70" />
-          </div>
-
-          <div className="relative z-10 space-y-1">
-            <div className="flex items-center gap-2">
-              <Puzzle className="w-5 h-5 text-[#81b64c]" />
-              <span className="font-display text-lg font-bold">
-                {isUz ? 'Kunlik Masala' : 'Daily Puzzle'}
-              </span>
-            </div>
-            <p className="text-xs text-white/75 font-medium font-mono-tabular">
-              {isUz ? '14,280 o‘yinchi yechdi' : 'Solved by 14,280 players'}
-            </p>
-          </div>
-
-          <div className="relative z-10 pt-3">
+        {/* Mobile Carousel Pagination Dots */}
+        <div className="flex md:hidden items-center justify-center gap-1.5 pt-0.5" aria-label="Featured categories">
+          {[
+            isUz ? "O'rganish" : 'Learn',
+            isUz ? 'Kunlik Masala' : 'Daily Puzzle',
+            isUz ? 'Jonli Efir' : 'Watch Live',
+          ].map((label, idx) => (
             <button
+              key={label}
               type="button"
-              onClick={() => onNavigateSection('puzzles')}
-              className="px-4 py-2 rounded-xl bg-[#81b64c] hover:bg-[#95c75f] text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
-            >
-              {isUz ? 'Masalani yechish' : 'Solve Puzzle'}
-            </button>
-          </div>
-        </div>
-
-        {/* Card 3: Watch Live Video */}
-        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#2d2324] via-[#262323] to-[#1d1c1b] text-white p-4 flex flex-col justify-between min-h-[146px] border border-white/10 shadow-md">
-          <div
-            className="absolute -right-5 -bottom-5 w-32 h-32 rounded-2xl rotate-6 bg-[#ef4444]/18 border border-[#ef4444]/30 flex items-center justify-center pointer-events-none"
-            aria-hidden="true"
-          >
-            <Tv className="w-12 h-12 text-[#f87171]/70" />
-          </div>
-
-          <div className="relative z-10 space-y-1">
-            <div className="flex items-center gap-2">
-              <Tv className="w-5 h-5 text-[#f87171]" />
-              <span className="font-display text-lg font-bold">
-                {isUz ? 'Jonli Efir' : 'Watch Live'}
-              </span>
-            </div>
-            <p className="text-xs text-white/75 font-medium">
-              {isUz ? 'FIDE & Onlayn turnir videolari' : 'FIDE & live master streams'}
-            </p>
-          </div>
-
-          <div className="relative z-10 pt-3">
-            <button
-              type="button"
-              onClick={() => onNavigateSection('watch')}
-              className="px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors cursor-pointer"
-            >
-              {isUz ? 'Videoni ochish' : 'Watch Stream'}
-            </button>
-          </div>
+              onClick={() => scrollToFeatured(idx)}
+              aria-label={label}
+              className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                featuredIndex === idx
+                  ? 'w-5 bg-[#81b64c]'
+                  : 'w-1.5 bg-[#6c706a]/45 dark:bg-[#bae6fd]/35'
+              }`}
+            />
+          ))}
         </div>
       </div>
+
+      {/* Dedicated Play vs Bot Card (clearly visible on mobile & desktop) */}
+      <section className="rounded-2xl ios-glass p-3.5 sm:p-4 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#38bdf8]/20 text-[#0284c7] dark:text-[#7dd3fc] flex items-center justify-center shrink-0">
+              <Bot className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-display text-sm sm:text-base font-bold truncate">
+                {isUz ? "Bot bilan o'ynash" : 'Play vs Bot'}
+              </h2>
+              <p className="text-[11px] sm:text-xs text-[#5e625d] dark:text-[#9cb1c7] truncate">
+                {isUz
+                  ? 'Oflayn ham ishlaydi · Daraja va rangni tanlang'
+                  : 'Works online & offline · Choose strength & side'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={launchBotGame}
+            className="hidden sm:inline-flex items-center gap-1.5 px-4 py-2.5 min-h-[44px] rounded-xl bg-[#81b64c] hover:bg-[#95c75f] active:scale-[0.98] text-[#141a0d] text-xs font-extrabold shadow-sm transition-all cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Swords className="w-4 h-4" />
+            <span>{isUz ? 'Boshlash' : 'Play Now'}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-[1.35fr_1fr] gap-2.5">
+          {/* Difficulty picker */}
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl ios-glass-subtle">
+            {(
+              [
+                { id: 'casual', uz: 'Oson', en: 'Casual', elo: '850' },
+                { id: 'club', uz: "O'rta", en: 'Club', elo: '1450' },
+                { id: 'master', uz: 'Qiyin', en: 'Master', elo: '2140' },
+              ] as const
+            ).map((lvl) => (
+              <button
+                key={lvl.id}
+                type="button"
+                onClick={() => setBotLevel(lvl.id)}
+                className={`min-h-[44px] px-2 py-1.5 rounded-lg text-center transition-colors cursor-pointer ${
+                  botLevel === lvl.id
+                    ? 'bg-[#81b64c]/25 text-[#161816] dark:text-white font-bold ring-1 ring-[#81b64c]/65'
+                    : 'text-[#5e625d] dark:text-[#9cb1c7] hover:bg-white/40 dark:hover:bg-white/[0.08]'
+                }`}
+              >
+                <div className="text-xs leading-tight">{isUz ? lvl.uz : lvl.en}</div>
+                <div className="text-[10px] font-mono-tabular opacity-80">{lvl.elo}</div>
+              </button>
+            ))}
+          </div>
+
+          {/* Side picker */}
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl ios-glass-subtle">
+            {(
+              [
+                { id: 'w', uz: 'Oq', en: 'White' },
+                { id: 'b', uz: 'Qora', en: 'Black' },
+                { id: 'random', uz: 'Random', en: 'Random' },
+              ] as const
+            ).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setBotSide(s.id)}
+                className={`min-h-[44px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  botSide === s.id
+                    ? 'bg-white/90 dark:bg-white/15 text-[#161816] dark:text-white shadow-xs'
+                    : 'text-[#5e625d] dark:text-[#9cb1c7] hover:bg-white/40 dark:hover:bg-white/[0.08]'
+                }`}
+              >
+                {isUz ? s.uz : s.en}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Full-width mobile thumb-friendly CTA */}
+        <button
+          type="button"
+          onClick={launchBotGame}
+          className="sm:hidden w-full min-h-[48px] rounded-xl bg-[#81b64c] hover:bg-[#95c75f] active:scale-[0.98] text-[#141a0d] text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+        >
+          <Swords className="w-4 h-4" />
+          <span>{isUz ? "Bot bilan o'ynash" : 'Play vs Bot'}</span>
+        </button>
+      </section>
+
+      {/* Arena Tournaments & Match Archive Quick Row */}
+      {(onOpenTournaments || onOpenHistory) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {onOpenTournaments && (
+            <button
+              type="button"
+              onClick={onOpenTournaments}
+              className="rounded-2xl ios-glass p-3.5 flex items-center justify-between gap-3 text-left hover:border-[#eab308]/60 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#eab308]/20 text-[#b45309] dark:text-[#facc15] flex items-center justify-center shrink-0">
+                  <Trophy className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold truncate">
+                    {isUz ? 'Arena Turnirlar' : 'Arena Tournaments'}
+                  </div>
+                  <div className="text-[11px] text-[#5e625d] dark:text-[#9ea49e] truncate">
+                    {isUz
+                      ? 'Blits, Bullet va Rapid musobaqalar'
+                      : 'Join live Blitz, Bullet & Rapid arenas'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#5e625d] dark:text-[#9ea49e] shrink-0" />
+            </button>
+          )}
+
+          {onOpenHistory && (
+            <button
+              type="button"
+              onClick={onOpenHistory}
+              className="rounded-2xl ios-glass p-3.5 flex items-center justify-between gap-3 text-left hover:border-[#81b64c]/60 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#81b64c]/20 text-[#4e7a24] dark:text-[#81b64c] flex items-center justify-center shrink-0">
+                  <History className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold truncate">
+                    {isUz ? 'O‘yinlar Arxivi & Tahlil' : 'Match Archive & Review'}
+                  </div>
+                  <div className="text-[11px] text-[#5e625d] dark:text-[#9ea49e] truncate">
+                    {isUz
+                      ? 'Aniqlik foizi va xatolar tahlili'
+                      : 'Replay saved games with accuracy report'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-4 h-4 text-[#5e625d] dark:text-[#9ea49e] shrink-0" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* New Winter Features Quick Strip: Puzzle Rush, Daily Missions, Clubs, Tabletop Clock */}
+      {(onOpenPuzzleRush || onOpenMissions || onOpenClubs || onOpenChessClock) && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {onOpenPuzzleRush && (
+            <button
+              type="button"
+              onClick={onOpenPuzzleRush}
+              className="rounded-2xl ios-glass p-3.5 text-left hover:border-[#f59e0b]/60 transition-colors cursor-pointer space-y-1.5"
+            >
+              <div className="w-9 h-9 rounded-xl bg-[#f59e0b]/20 text-[#b45309] dark:text-[#fbbf24] flex items-center justify-center">
+                <Zap className="w-4 h-4" />
+              </div>
+              <div className="text-xs font-bold truncate">
+                {isUz ? 'Puzzle Rush' : 'Puzzle Rush'}
+              </div>
+              <div className="text-[11px] text-[#5e625d] dark:text-[#9cb1c7] truncate">
+                {isUz ? '3 daqiqa tezkor poyga' : '3 min speed tactics'}
+              </div>
+            </button>
+          )}
+
+          {onOpenMissions && (
+            <button
+              type="button"
+              onClick={onOpenMissions}
+              className="rounded-2xl ios-glass p-3.5 text-left hover:border-[#38bdf8]/60 transition-colors cursor-pointer space-y-1.5"
+            >
+              <div className="w-9 h-9 rounded-xl bg-[#38bdf8]/20 text-[#0284c7] dark:text-[#7dd3fc] flex items-center justify-center">
+                <Gift className="w-4 h-4" />
+              </div>
+              <div className="text-xs font-bold truncate">
+                {isUz ? 'Kunlik Missiyalar' : 'Daily Missions'}
+              </div>
+              <div className="text-[11px] text-[#0284c7] dark:text-[#7dd3fc] font-mono-tabular truncate">
+                {frostCoins} {isUz ? 'muz tanga' : 'frost coins'}
+              </div>
+            </button>
+          )}
+
+          {onOpenClubs && (
+            <button
+              type="button"
+              onClick={onOpenClubs}
+              className="rounded-2xl ios-glass p-3.5 text-left hover:border-[#81b64c]/60 transition-colors cursor-pointer space-y-1.5"
+            >
+              <div className="w-9 h-9 rounded-xl bg-[#81b64c]/20 text-[#4e7a24] dark:text-[#81b64c] flex items-center justify-center">
+                <Shield className="w-4 h-4" />
+              </div>
+              <div className="text-xs font-bold truncate">
+                {isUz ? 'Klublar' : 'Chess Clubs'}
+              </div>
+              <div className="text-[11px] text-[#5e625d] dark:text-[#9cb1c7] truncate">
+                {isUz ? 'Jamoa va klub chati' : 'Teams & club lounge'}
+              </div>
+            </button>
+          )}
+
+          {onOpenChessClock && (
+            <button
+              type="button"
+              onClick={onOpenChessClock}
+              className="rounded-2xl ios-glass p-3.5 text-left hover:border-[#38bdf8]/60 transition-colors cursor-pointer space-y-1.5"
+            >
+              <div className="w-9 h-9 rounded-xl bg-[#38bdf8]/18 text-[#0369a1] dark:text-[#7dd3fc] flex items-center justify-center">
+                <Timer className="w-4 h-4" />
+              </div>
+              <div className="text-xs font-bold truncate">
+                {isUz ? 'Stol Soati' : 'Tabletop Clock'}
+              </div>
+              <div className="text-[11px] text-[#5e625d] dark:text-[#9cb1c7] truncate">
+                {isUz ? 'Jonli taxta uchun soat' : '2-player physical timer'}
+              </div>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Recommended Match (matches Chess.com screenshot card) */}
       {showRecommended && (
@@ -260,7 +571,7 @@ export function PlayMenuHub({
             </div>
           </div>
 
-          <div className="relative rounded-2xl bg-white/80 dark:bg-[#2a2926] border border-black/[0.08] dark:border-white/[0.08] p-3.5 flex items-center justify-between gap-4 shadow-sm">
+          <div className="relative rounded-2xl ios-glass p-3.5 flex items-center justify-between gap-4">
             <button
               type="button"
               onClick={() => setShowRecommended(false)}
@@ -281,8 +592,9 @@ export function PlayMenuHub({
                 }}
               >
                 <img
-                  src="/src/assets/images/avatar_grandmaster_1796818611564.jpg"
+                  src={recommendedOpponent.avatarUrl}
                   alt={recommendedOpponent.name}
+                  referrerPolicy="no-referrer"
                   className="w-12 h-12 rounded-lg object-cover ring-1 ring-black/20"
                 />
               </div>
@@ -344,7 +656,7 @@ export function PlayMenuHub({
                 playerColor: 'w',
               })
             }
-            className="rounded-2xl bg-white/80 dark:bg-[#2a2926] border border-black/[0.07] dark:border-white/[0.07] p-4 flex flex-col items-center justify-center gap-1.5 hover:border-[#81b64c]/60 transition-colors cursor-pointer"
+            className="rounded-2xl ios-glass p-4 flex flex-col items-center justify-center gap-1.5 hover:border-[#81b64c]/70 transition-colors cursor-pointer"
           >
             <Zap className="w-7 h-7 text-[#facc15] fill-[#facc15]" />
             <div className="font-display text-xl font-bold font-mono-tabular">
@@ -362,7 +674,7 @@ export function PlayMenuHub({
                 playerColor: 'w',
               })
             }
-            className="rounded-2xl bg-white/80 dark:bg-[#2a2926] border border-black/[0.07] dark:border-white/[0.07] p-4 flex flex-col items-center justify-center gap-1.5 hover:border-[#81b64c]/60 transition-colors cursor-pointer"
+            className="rounded-2xl ios-glass p-4 flex flex-col items-center justify-center gap-1.5 hover:border-[#81b64c]/70 transition-colors cursor-pointer"
           >
             <Clock className="w-7 h-7 text-[#81b64c]" />
             <div className="font-display text-xl font-bold font-mono-tabular">
@@ -380,7 +692,7 @@ export function PlayMenuHub({
                 playerColor: 'w',
               })
             }
-            className="rounded-2xl bg-white/80 dark:bg-[#2a2926] border border-black/[0.07] dark:border-white/[0.07] p-4 flex flex-col items-center justify-center gap-1.5 hover:border-[#81b64c]/60 transition-colors cursor-pointer"
+            className="rounded-2xl ios-glass p-4 flex flex-col items-center justify-center gap-1.5 hover:border-[#81b64c]/70 transition-colors cursor-pointer"
           >
             <Flame className="w-7 h-7 text-[#eab308]" />
             <div className="font-display text-xl font-bold font-mono-tabular">
@@ -392,7 +704,7 @@ export function PlayMenuHub({
           <button
             type="button"
             onClick={() => onNavigateSection('puzzles')}
-            className="rounded-2xl bg-white/80 dark:bg-[#2a2926] border border-black/[0.07] dark:border-white/[0.07] p-4 flex flex-col items-center justify-center gap-1.5 hover:border-[#81b64c]/60 transition-colors cursor-pointer"
+            className="rounded-2xl ios-glass p-4 flex flex-col items-center justify-center gap-1.5 hover:border-[#81b64c]/70 transition-colors cursor-pointer"
           >
             <Star className="w-7 h-7 text-[#f59e0b] fill-[#f59e0b]" />
             <div className="font-display text-xl font-bold font-mono-tabular">
@@ -426,7 +738,7 @@ export function PlayMenuHub({
         </div>
 
         {!isOffline && (
-          <div className="rounded-2xl bg-white/85 dark:bg-[#2a2926] border border-[#81b64c]/35 p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="rounded-2xl ios-glass p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-[#81b64c]/20 text-[#548329] dark:text-[#81b64c] flex items-center justify-center shrink-0">
                 <UserPlus className="w-4 h-4" />
@@ -515,15 +827,23 @@ export function PlayMenuHub({
           {SOCIAL_FRIENDS.slice(0, 4).map((friend) => (
             <div
               key={friend.id}
-              className="rounded-2xl bg-white/80 dark:bg-[#2a2926] border border-black/[0.07] dark:border-white/[0.07] p-3.5 flex items-center justify-between gap-2"
+              className="rounded-2xl ios-glass p-3.5 flex items-center justify-between gap-2.5"
             >
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-bold truncate">{friend.name}</span>
-                  <CountryFlag code={friend.country} label={friend.countryName} />
-                </div>
-                <div className="text-[11px] text-[#5e625d] dark:text-[#9c9b97] font-mono-tabular">
-                  {friend.rating} · {friend.status}
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={friend.avatarUrl}
+                  alt={friend.name}
+                  referrerPolicy="no-referrer"
+                  className="w-9 h-9 rounded-xl object-cover ring-1 ring-[#bae6fd]/45 shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold truncate">{friend.name}</span>
+                    <CountryFlag code={friend.country} label={friend.countryName} />
+                  </div>
+                  <div className="text-[11px] text-[#5e625d] dark:text-[#9cb1c7] font-mono-tabular truncate">
+                    {friend.rating} · {friend.preferredTime.replace('_', ' ')}
+                  </div>
                 </div>
               </div>
               <button
@@ -540,7 +860,7 @@ export function PlayMenuHub({
 
       {/* Expandable Mode Picker above Primary Play CTA */}
       {quickPlayOpen && (
-        <div className="rounded-2xl bg-white/90 dark:bg-[#2b2926] border border-[#81b64c]/40 p-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5 shadow-lg">
+        <div className="rounded-2xl ios-glass p-4 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <button
             type="button"
             onClick={() => {
